@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript"
 )
 
 // Permission option ids offered to the client.
@@ -29,6 +31,9 @@ type permitRequest struct {
 func (a *Agent) permit(ctx context.Context, s *session, r permitRequest) (bool, error) {
 	if r.effect == tools.ReadOnly {
 		return true, nil
+	}
+	if s.fork != nil && s.fork.ReadOnly {
+		return false, &loop.NotRunError{Outcome: transcript.OutcomeFailed, Text: "Writes and execution are disabled in this read-only forked session."}
 	}
 	s.mu.Lock()
 	ask := s.values[ModeOption].ID == ModeAsk && !s.allowed[r.tool]

@@ -277,7 +277,10 @@ func (d Dispatcher) decide(ctx context.Context, b *budget, id, name string, raw 
 			ToolCallId: acp.ToolCallId(id), Title: &desc.Title, Kind: &kind,
 			Locations: desc.Locations, RawInput: input,
 		})
+		denied, refused := errors.AsType[*NotRunError](err)
 		switch {
+		case refused:
+			return planned{}, denied
 		case err != nil:
 			if ctx.Err() == nil {
 				b.stop(fmt.Errorf("loop: asking permission for %s: %w", name, err))

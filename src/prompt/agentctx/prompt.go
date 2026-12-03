@@ -10,9 +10,9 @@ import (
 )
 
 // Names of the built-in sections, in the order they take in the prompt.
-// Sections added by configuration follow them, and a system prompt the
-// client appended comes last. Every section after the first is sent inside
-// a tag of its name.
+// Sections added by configuration precede the client's appended prompt.
+// The fork prompt, if any, comes last. Every section after the first is
+// sent inside a tag of its name.
 const (
 	// SectionPrompt is the harness's instructions. It opens the prompt and
 	// has no tag.
@@ -66,6 +66,8 @@ type Prompt struct {
 	SkillTool string
 	// Client is the systemPrompt of session/new, or nil.
 	Client *acp.SystemPrompt
+	// Fork is the system instruction saved with a fork, if enabled.
+	Fork string
 }
 
 // UnsupportedModeError reports a systemPrompt mode other than append and
@@ -108,14 +110,14 @@ func Capabilities() *acp.SessionSystemPromptCapabilities {
 // Build returns the system prompt's sections in order: the instructions,
 // tools, rules, global instructions, project instructions, skills, working
 // directory, the sections added by configuration, and the client's appended
-// prompt.
+// prompt, followed by the fork prompt if enabled.
 //
 // The instructions are plain text. Every section after them is wrapped in
 // a tag of its name, as pi's prompt is, so that the model can tell where a
 // context file or a skill list ends and the next section begins.
 //
-// A client prompt in append mode is the last section. In override mode it
-// takes the place of the prompt, tools and rules sections, untagged as the
+// A client prompt in append mode follows the configured sections. In override
+// mode it replaces the prompt, tools and rules sections, untagged as the
 // instructions are, and everything after them stays. Neither mode touches
 // the tool definitions, the MCP servers or the permissions, which are not
 // part of the prompt.
@@ -164,6 +166,8 @@ func Build(p Prompt) ([]provider.SystemBlock, error) {
 	if !override {
 		add(SectionClient, client)
 	}
+	// The dot keeps the name separate from configured section names.
+	add("towa.fork", p.Fork)
 	// The blocks are the same for every session with the same inputs, so
 	// they are interned: open sessions keep one copy of each.
 	for i := range blocks {

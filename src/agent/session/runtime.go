@@ -15,12 +15,13 @@ import (
 func (a *Agent) baseTurn(s *session) (loop.Turn, error) {
 	gate := a.Gate()
 	base := loop.Turn{
-		SessionID: s.id,
-		Cwd:       s.cwd,
-		Dirs:      slices.Clone(s.dirs),
-		Client:    gate.Client(),
-		Sendable:  gate.Sendable,
-		Update:    func(ctx context.Context, update acp.SessionUpdate) error { return a.send(ctx, s, update) },
+		SessionID:  s.id,
+		Cwd:        s.cwd,
+		Dirs:       slices.Clone(s.dirs),
+		ForkPrompt: s.forkPrompt(),
+		Client:     gate.Client(),
+		Sendable:   gate.Sendable,
+		Update:     func(ctx context.Context, update acp.SessionUpdate) error { return a.send(ctx, s, update) },
 		Permit: func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error) {
 			arrival, ok := acp.Arrival(ctx)
 			if !ok {

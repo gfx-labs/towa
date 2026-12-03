@@ -53,6 +53,7 @@ type Config struct {
 	Tools                   Tools              `embed:"" prefix:"tools." group:"tools"`
 	MCP                     MCP                `embed:"" prefix:"mcp." group:"mcp"`
 	Session                 Session            `embed:"" prefix:"session." group:"session"`
+	Fork                    Fork               `embed:"" prefix:"fork." group:"fork"`
 	Context                 Context            `embed:"" prefix:"context." group:"context"`
 	Listen                  Listen             `embed:"" prefix:"listen." group:"listen"`
 	Limits                  Limits             `embed:"" prefix:"limits." group:"limits"`

@@ -91,6 +91,8 @@ type Options struct {
 	Meter  metric.Meter
 	// Session is the session section of the configuration.
 	Session config.Session
+	// Fork gives defaults for new forks, not for reattaching stored sessions.
+	Fork config.Fork
 	// Registry holds the config options, commands and overrides other
 	// packages add. Nil means none. The mode option, its override and its
 	// command are added to a copy of it.

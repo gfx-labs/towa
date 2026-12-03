@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/store"
 )
 
@@ -80,15 +81,20 @@ func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableFor
 	if err := a.checkRequest(p.Cwd, p.AdditionalDirectories, p.SystemPrompt, p.McpServers); err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
+	fork, requestMeta, err := harness.TakeFork(p.Meta, a.settings.Load().fork)
+	if err != nil {
+		return acp.UnstableForkSessionResponse{}, invalid("%v", err)
+	}
 	defer a.lock(p.SessionId)()
 	meta, err := a.storedMeta(ctx, p.SessionId)
 	if err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
-	plan, err := a.planAttach(attachRequest{meta: p.Meta, systemPrompt: p.SystemPrompt}, meta)
+	plan, err := a.planAttach(attachRequest{meta: requestMeta, systemPrompt: p.SystemPrompt}, meta)
 	if err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
+	plan.fork = &fork
 	repaired, err := a.repair(ctx, p.SessionId, meta.ID)
 	if err != nil {
 		return acp.UnstableForkSessionResponse{}, err
@@ -120,6 +126,13 @@ func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableFor
 type forkSource struct {
 	id     acp.SessionId
 	stored uuid.UUID
+}
+
+func (s *session) forkPrompt() string {
+	if s.fork != nil {
+		return s.fork.Prompt
+	}
+	return ""
 }
 
 // storeFork writes the fork's meta, taken from the source's, and copies the

@@ -60,6 +60,8 @@ type Turn struct {
 	// SystemPrompt is the client's system prompt from session/new, nil when
 	// there is none. The context builder reads it.
 	SystemPrompt *acp.SystemPrompt
+	// ForkPrompt is the saved system instruction for a fork, if enabled.
+	ForkPrompt string
 	// McpServers are the servers the client named on session/new.
 	McpServers []acp.McpServer
 	// ContextFiles are extra context files the client named on session/new,
@@ -89,8 +91,9 @@ type Turn struct {
 	Sendable func(update acp.SessionUpdate) bool
 	// Permit asks whether a tool call may run. It is called before every
 	// tool call. False means the call was rejected: the model is told so
-	// and the call does not run. An error means the turn was cancelled or
-	// the client failed, and stops the turn. A nil Permit allows every call.
+	// and the call does not run. A NotRunError gives the model a specific
+	// reason without stopping the turn. Other errors stop the turn.
+	// A nil Permit allows every call.
 	Permit func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error)
 	// Elicit sends elicitation/create to the client, scoped to the session.
 	// It is nil when the client did not advertise elicitation.

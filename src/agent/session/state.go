@@ -7,6 +7,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
+	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
 )
 
@@ -16,6 +17,7 @@ type savedState struct {
 	Values       map[acp.SessionConfigId]Value `json:"values"`
 	Overrides    map[string]any                `json:"overrides"`
 	SystemPrompt *acp.SystemPrompt             `json:"systemPrompt,omitzero"`
+	Fork         *config.Fork                  `json:"fork,omitzero"`
 }
 
 func (a *Agent) restore(meta store.Meta, request map[string]any, prompt *acp.SystemPrompt) (savedState, map[string]any, *acp.SystemPrompt, error) {

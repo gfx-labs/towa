@@ -9,6 +9,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
+	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
 )
 
@@ -25,6 +26,7 @@ type session struct {
 	dirs         []string
 	systemPrompt *acp.SystemPrompt
 	mcpServers   []acp.McpServer
+	fork         *config.Fork
 	// perTurn are the changes the session's _meta overrides make to each
 	// turn.
 	perTurn     []func(*loop.Turn)

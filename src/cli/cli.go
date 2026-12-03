@@ -230,6 +230,7 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 		Tracer:   tel.Tracer,
 		Meter:    tel.Meter,
 		Session:  loaded.Config.Session,
+		Fork:     loaded.Config.Fork,
 		Registry: registry,
 		Store:    factory.store,
 		Supports: session.Supports{
@@ -267,7 +268,7 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 			if err != nil {
 				return err
 			}
-			return host.Reload(ctx, registry, next.Config.Session)
+			return host.Reload(ctx, registry, next.Config.Session, next.Config.Fork)
 		})
 	}()
 	err = serveListeners(ctx, loaded.Config.Listen, host, h, tel.Logger, h.CloseStdio)

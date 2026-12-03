@@ -308,8 +308,9 @@ func (m *runtimeMCP) sessions() (opened, closed []string) {
 // effort sends none.
 func TestAFallbackSendsTheNextEntrysEffort(t *testing.T) {
 	type sent struct {
-		Model     string `json:"model"`
-		Reasoning *struct {
+		Model        string `json:"model"`
+		Instructions string `json:"instructions"`
+		Reasoning    *struct {
 			Effort string `json:"effort"`
 		} `json:"reasoning"`
 	}
@@ -345,14 +346,15 @@ func TestAFallbackSendsTheNextEntrysEffort(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, factory.Close()) })
 
-	run := func(model string) []sent {
+	run := func(model, forkPrompt string) []sent {
 		mu.Lock()
 		requests = nil
 		mu.Unlock()
 		turn := loop.Turn{
 			SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model,
-			Prompt: []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: "hello"}}},
-			Update: func(context.Context, acp.SessionUpdate) error { return nil },
+			ForkPrompt: forkPrompt,
+			Prompt:     []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: "hello"}}},
+			Update:     func(context.Context, acp.SessionUpdate) error { return nil },
 		}
 		runtime, err := factory.open(t.Context(), turn)
 		require.NoError(t, err)
@@ -374,9 +376,18 @@ func TestAFallbackSendsTheNextEntrysEffort(t *testing.T) {
 		return slices.Compact(out)
 	}
 	// The session's first model goes down the whole list.
-	require.Equal(t, []string{"first#high", "second#", "third#low"}, efforts(run("")))
+	const forkPrompt = "test instructions for the fork"
+	fork := run("", forkPrompt)
+	require.Equal(t, []string{"first#high", "second#", "third#low"}, efforts(fork))
+	for _, r := range fork {
+		require.Contains(t, r.Instructions, forkPrompt)
+	}
 	// A model chosen further down starts there and does not go back up.
-	require.Equal(t, []string{"second#", "third#low"}, efforts(run("local:key/second")))
+	normal := run("local:key/second", "")
+	require.Equal(t, []string{"second#", "third#low"}, efforts(normal))
+	for _, r := range normal {
+		require.NotContains(t, r.Instructions, forkPrompt)
+	}
 }
 
 func TestPromptIsBuiltAgainOnlyWhenItsInputsChange(t *testing.T) {
