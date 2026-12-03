@@ -35,8 +35,7 @@ type shared struct {
 	tracer  trace.Tracer
 	turns   metric.Int64Counter
 	repairs metric.Int64Counter
-	// settings is the registry and the session section of the
-	// configuration, which Reload replaces.
+	// settings is what Reload replaces.
 	settings atomic.Pointer[settings]
 	supports Supports
 	store    store.Store
@@ -95,16 +94,16 @@ func NewHost(o Options) (*Host, error) {
 		live:     map[acp.SessionId]*session{},
 		busy:     map[acp.SessionId]*idLock{},
 	}}
-	h.settings.Store(&settings{registry: registry, session: o.Session})
+	h.settings.Store(&settings{registry: registry, session: o.Session, fork: o.Fork})
 	return h, nil
 }
 
 // settings are what the configuration gives the host besides Open: the
-// registry with the mode option, override and command, and the session
-// section.
+// registry and the session and fork sections.
 type settings struct {
 	registry *Registry
 	session  config.Session
+	fork     config.Fork
 }
 
 // newRegistry is a copy of base, which may be nil, with what the host adds:
@@ -135,18 +134,18 @@ func newRegistry(base *Registry, cfg config.Session, supports Supports) (*Regist
 
 func (h *shared) registry() *Registry { return h.settings.Load().registry }
 
-// Reload replaces the registry and the session section with those of a new
-// configuration. A live session keeps each config value the new registry
+// Reload takes the registry and config sections from a new configuration.
+// Only new forks use the new fork defaults. A live session keeps each config value the new registry
 // still accepts, and takes the option's new default for one it does not,
 // such as a model that is no longer configured. Its client is sent the
 // options and commands as they now are. The change applies from each
 // session's next turn: the runtime reads the configuration per turn.
-func (h *Host) Reload(ctx context.Context, base *Registry, cfg config.Session) error {
+func (h *Host) Reload(ctx context.Context, base *Registry, cfg config.Session, fork config.Fork) error {
 	registry, err := newRegistry(base, cfg, h.supports)
 	if err != nil {
 		return err
 	}
-	h.settings.Store(&settings{registry: registry, session: cfg})
+	h.settings.Store(&settings{registry: registry, session: cfg, fork: fork})
 	h.liveMu.Lock()
 	type owned struct {
 		s     *session

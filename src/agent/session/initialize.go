@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 )
 
@@ -40,7 +41,9 @@ func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.Init
 		capabilities.SessionCapabilities.Resume = &acp.SessionResumeCapabilities{}
 		capabilities.SessionCapabilities.List = &acp.SessionListCapabilities{}
 		capabilities.SessionCapabilities.Delete = &acp.SessionDeleteCapabilities{}
-		capabilities.SessionCapabilities.Fork = &acp.SessionForkCapabilities{}
+		capabilities.SessionCapabilities.Fork = &acp.SessionForkCapabilities{
+			Meta: harness.Meta(nil, harness.Addition{Fork: &harness.ForkCapabilities{Prompt: true, ReadOnly: true}}),
+		}
 		capabilities.SessionCapabilities.Archive = &acp.SessionArchiveCapabilities{}
 	}
 	if mcp := a.supports.MCP; mcp != nil {

@@ -13,6 +13,7 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
+	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
 )
 
@@ -151,6 +152,7 @@ func (a *Agent) attach(ctx context.Context, r attachRequest, replay bool) (*acp.
 type attachPlan struct {
 	meta    store.Meta
 	prompt  *acp.SystemPrompt
+	fork    *config.Fork
 	merged  map[string]any
 	values  map[acp.SessionConfigId]Value
 	perTurn []func(*loop.Turn)
@@ -167,7 +169,7 @@ func (a *Agent) planAttach(r attachRequest, meta store.Meta) (attachPlan, error)
 	if err != nil {
 		return attachPlan{}, err
 	}
-	return attachPlan{meta: meta, prompt: prompt, merged: merged, values: values, perTurn: perTurn}, nil
+	return attachPlan{meta: meta, prompt: prompt, fork: state.Fork, merged: merged, values: values, perTurn: perTurn}, nil
 }
 
 // planAfterDrain plans the attach, then takes the session over from
@@ -201,6 +203,7 @@ func (a *Agent) planAfterDrain(ctx context.Context, r attachRequest, meta store.
 func newFromPlan(id acp.SessionId, cwd string, dirs []string, servers []acp.McpServer, plan attachPlan) *session {
 	s := newSession(id, cwd)
 	s.dirs, s.systemPrompt, s.mcpServers = dirs, plan.prompt, servers
+	s.fork = plan.fork
 	s.values, s.perTurn = plan.values, plan.perTurn
 	s.overrides = overrides(plan.merged)
 	s.title = plan.meta.Title
@@ -407,7 +410,9 @@ func (a *Agent) fillMeta(s *session, meta *store.Meta) error {
 			turnOverrides[override.Key] = value
 		}
 	}
-	state, err := json.Marshal(savedState{Values: s.values, Overrides: turnOverrides, SystemPrompt: s.systemPrompt}, json.Deterministic(true))
+	state, err := json.Marshal(savedState{
+		Values: s.values, Overrides: turnOverrides, SystemPrompt: s.systemPrompt, Fork: s.fork,
+	}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

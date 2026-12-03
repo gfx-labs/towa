@@ -53,6 +53,28 @@ releases are tagged `vX.Y.Z` by release-please. pin one with `/vX.Y.Z` on the fl
 - a large amount of levers for selecting custom injected context for the run from different paths.
 - hooks, per-turn limits and opentelemetry traces, metrics and logs, are all config
 
+## session forks
+
+`session/fork` copies a saved conversation. By default, towa adds a system block asking the
+model to answer in the fork without continuing the original task. To change this, set
+`fork.prompt` in config. An explicit empty string (`prompt: ""`) disables the block.
+Set `fork.read_only: true` to reject tools that are not classified as read-only. It defaults
+to `false`, so forks can still be used to branch off and keep working.
+
+A fork request can override either setting independently. For example, this creates a
+read-only fork without adding a system block:
+
+```json
+{"sessionId":"SOURCE_SESSION_ID","cwd":"/work","mcpServers":[],"_meta":{"towa":{"fork":{"prompt":"","readOnly":true}}}}
+```
+
+The effective settings are saved with the fork and survive load and resume. A fork of a fork
+uses current defaults and its own overrides. A client `systemPrompt` still applies in its
+requested mode, and the fork block comes after all other system blocks.
+
+Clients can detect support in the `initialize` result at
+`agentCapabilities.sessionCapabilities.fork._meta.towa.fork`. The fields `prompt` and
+`readOnly` are both `true` to indicate support, not to report the configured defaults.
 
 ## funny numbers
 

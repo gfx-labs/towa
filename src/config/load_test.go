@@ -19,6 +19,18 @@ func write(t *testing.T, path, body string) string {
 	return path
 }
 
+func TestForkPromptCanBeDisabledInConfig(t *testing.T) {
+	defaults, err := configtest.Load(config.Sources{})
+	require.NoError(t, err)
+	require.NotEmpty(t, defaults.Config.Fork.Prompt)
+	require.False(t, defaults.Config.Fork.ReadOnly)
+	path := write(t, filepath.Join(t.TempDir(), "config.yaml"), "fork:\n  prompt: \"\"\n  read_only: true\n")
+	configured, err := configtest.Load(config.Sources{Files: []string{path}})
+	require.NoError(t, err)
+	require.Empty(t, configured.Config.Fork.Prompt)
+	require.True(t, configured.Config.Fork.ReadOnly)
+}
+
 // Each layer sets the stderr level, and each later layer is added in turn:
 // the newest layer must win, and the keys it leaves alone must keep the
 // value of the layer below.

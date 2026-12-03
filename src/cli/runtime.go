@@ -366,7 +366,7 @@ func (c *promptCache) build(hosted hostedTools, p agentctx.Prompt) ([]provider.S
 	if b := c.kept[hosted]; b != nil && b.from.Instructions == p.Instructions && slices.Equal(b.from.Tools, p.Tools) &&
 		slices.Equal(b.from.Rules, p.Rules) && b.from.Loaded == p.Loaded && b.from.WorkDir == p.WorkDir &&
 		slices.Equal(b.from.AdditionalDirs, p.AdditionalDirs) && b.from.SkillTool == p.SkillTool &&
-		reflect.DeepEqual(b.from.Client, p.Client) {
+		b.from.Fork == p.Fork && reflect.DeepEqual(b.from.Client, p.Client) {
 		return b.system, nil
 	}
 	system, err := agentctx.Build(p)
@@ -491,6 +491,7 @@ func (f *generation) prepareEntry(chained *router.Entry, entry models.Entry, set
 	system, err := s.prompts.build(hostedTools{search: hasHosted, image: hasImage}, agentctx.Prompt{
 		Instructions: s.loaded.Instructions, Tools: listed, Rules: rules, Loaded: s.loaded,
 		WorkDir: s.turn.Cwd, AdditionalDirs: s.turn.Dirs, SkillTool: skillTool, Client: s.turn.SystemPrompt,
+		Fork: s.turn.ForkPrompt,
 	})
 	if err != nil {
 		return nil, err

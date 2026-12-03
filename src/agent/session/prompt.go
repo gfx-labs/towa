@@ -81,6 +81,7 @@ func (a *Agent) runTurn(ctx context.Context, s *session, arrival uint64, prompt 
 		Prompt:       prompt,
 		Dirs:         s.dirs,
 		SystemPrompt: s.systemPrompt,
+		ForkPrompt:   s.forkPrompt(),
 		McpServers:   s.mcpServers,
 		Client:       gate.Client(),
 		Sendable:     gate.Sendable,

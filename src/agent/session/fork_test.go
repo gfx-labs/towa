@@ -1,15 +1,30 @@
 package session_test
 
 import (
+	"context"
 	"encoding/json/v2"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"uuid"
 
 	"github.com/stretchr/testify/require"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/harness"
+	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/session"
+	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/config/configtest"
+	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/store/dir"
+	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/tools/core"
+	"github.com/gfx-labs/towa/src/tools/jobs"
+	"github.com/gfx-labs/towa/src/transcript"
 )
 
 func TestForkAndArchiveStoredSession(t *testing.T) {
@@ -75,4 +90,142 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	got, _ = other.Await(`9`, `10`)
 	require.Nil(t, got[`9`].Error)
 	require.Equal(t, acp.NewResourceNotFound(nil).Code, got[`10`].Error.Code)
+}
+
+func TestForkSettings(t *testing.T) {
+	const before, after, override, client = "default set by test", "new fork default", "request override", "client instructions"
+	loaded, err := configtest.Load(config.Sources{Environ: []string{"TOWA_FORK__PROMPT=" + before}})
+	require.NoError(t, err)
+	cwd := t.TempDir()
+	marker := filepath.Join(cwd, "marker")
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, "notes.txt"), []byte("notes from disk\n"), 0o600))
+	st, err := dir.New(dir.Options{Root: t.TempDir(), Compression: dir.CompressionNone})
+	require.NoError(t, err)
+	env := tools.Env{Cwd: cwd}
+	all, err := core.Tools(env, loaded.Config.Tools, core.Deps{Reads: &core.ReadTracker{}, Jobs: jobs.NewSet()})
+	require.NoError(t, err)
+	type observed struct {
+		blocks []string
+		tools  []transcript.ToolResult
+	}
+	turns := make(chan observed, 1)
+	o := agentOptions(func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+		blocks, err := agentctx.Build(agentctx.Prompt{WorkDir: turn.Cwd, Client: turn.SystemPrompt, Fork: turn.ForkPrompt})
+		if err != nil {
+			return loop.Result{}, err
+		}
+		var seen observed
+		for _, b := range blocks {
+			seen.blocks = append(seen.blocks, b.Text)
+		}
+		d := loop.Dispatcher{Tools: tools.Set{Tools: all}, Env: env, Permit: turn.Permit, Update: func(acp.SessionToolCallUpdate) {}, Logger: slog.New(slog.DiscardHandler)}
+		run := d.Run(ctx, []transcript.ToolCall{
+			{ID: "read", Name: "read", Input: []byte(`{"file_path":"notes.txt"}`)},
+			{ID: "exec", Name: "bash", Input: []byte(`{"command":"printf done > marker"}`)},
+		})
+		if run.Err != nil {
+			return loop.Result{}, run.Err
+		}
+		seen.tools = run.Results
+		turns <- seen
+		return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+	})
+	o.Store, o.Fork, o.Supports.SystemPrompt = st, loaded.Config.Fork, true
+	host, err := session.NewHost(o)
+	require.NoError(t, err)
+	w, served := connect(t, host)
+	w.Send(initialize, request(`"new"`, "session/new", `{"cwd":`+strconv.Quote(cwd)+`,"mcpServers":[]}`))
+	got, _ := w.Await(`"init"`, `"new"`)
+	require.Nil(t, got[`"init"`].Error)
+	var init acp.InitializeResponse
+	require.NoError(t, json.Unmarshal(got[`"init"`].Result, &init))
+	require.NotNil(t, init.AgentCapabilities.SessionCapabilities.Fork)
+	capability, present, err := harness.FromMeta(init.AgentCapabilities.SessionCapabilities.Fork.Meta)
+	require.NoError(t, err)
+	require.True(t, present)
+	require.NotNil(t, capability.Fork)
+	require.True(t, capability.Fork.Prompt)
+	require.True(t, capability.Fork.ReadOnly)
+	require.Nil(t, got[`"new"`].Error)
+	var source acp.NewSessionResponse
+	require.NoError(t, json.Unmarshal(got[`"new"`].Result, &source))
+	params := func(id acp.SessionId) string {
+		return `{"sessionId":` + strconv.Quote(string(id)) + `,"cwd":` + strconv.Quote(cwd) + `,"mcpServers":[]`
+	}
+	fork := func(id acp.SessionId, extra string) acp.SessionId {
+		t.Helper()
+		w.Send(request(`1`, "session/fork", params(id)+extra+`}`))
+		got, _ := w.Await(`1`)
+		require.Nil(t, got[`1`].Error)
+		var resp acp.UnstableForkSessionResponse
+		require.NoError(t, json.Unmarshal(got[`1`].Result, &resp))
+		return acp.SessionId(resp.SessionId)
+	}
+	check := func(id acp.SessionId, readOnly bool) []string {
+		t.Helper()
+		w.Send(prompt(`2`, string(id), "go"))
+		got, _ := w.Await(`2`)
+		require.Nil(t, got[`2`].Error)
+		require.JSONEq(t, endTurn, string(got[`2`].Result))
+		seen := <-turns
+		require.Len(t, seen.tools, 2)
+		require.Equal(t, transcript.OutcomeCompleted, seen.tools[0].Outcome)
+		require.Contains(t, seen.tools[0].Parts[0].Text, "notes from disk")
+		if readOnly {
+			require.Equal(t, transcript.OutcomeFailed, seen.tools[1].Outcome)
+			require.NotEmpty(t, seen.tools[1].Parts[0].Text)
+			require.NoFileExists(t, marker)
+		} else {
+			require.Equal(t, transcript.OutcomeCompleted, seen.tools[1].Outcome)
+			require.FileExists(t, marker)
+			require.NoError(t, os.Remove(marker))
+		}
+		return seen.blocks
+	}
+	require.NotContains(t, strings.Join(check(source.SessionId, false), "\n"), before)
+	plain := fork(source.SessionId, "")
+	require.Contains(t, strings.Join(check(plain, false), "\n"), before)
+	for _, invalid := range []string{`null`, `{"prompt":true}`, `{"prompt":null}`, `{"readOnly":"true"}`} {
+		w.Send(request(`3`, "session/fork", params(source.SessionId)+`,"_meta":{"towa":{"fork":`+invalid+`}}}`))
+		got, _ := w.Await(`3`)
+		require.NotNil(t, got[`3`].Error)
+		require.Equal(t, acp.NewInvalidParams(nil).Code, got[`3`].Error.Code)
+	}
+	for _, mode := range []string{"append", "override"} {
+		id := fork(source.SessionId, `,"_meta":{"towa":{"fork":{"prompt":"`+override+`"}}},"systemPrompt":{"mode":"`+mode+`","content":[{"type":"text","text":"`+client+`"}]}`)
+		blocks := check(id, false)
+		require.Contains(t, blocks[len(blocks)-1], override)
+		require.Contains(t, strings.Join(blocks[:len(blocks)-1], "\n"), client)
+		require.NotContains(t, strings.Join(blocks, "\n"), before)
+	}
+	locked := fork(source.SessionId, `,"_meta":{"towa":{"fork":{"readOnly":true}}}`)
+	require.Contains(t, strings.Join(check(locked, true), "\n"), before)
+	reload := func(cfg config.Fork) {
+		t.Helper()
+		w.Close()
+		require.NoError(t, <-served)
+		require.NoError(t, host.Reload(t.Context(), nil, o.Session, cfg))
+		w, served = connect(t, host)
+		w.Send(initialize)
+		got, _ := w.Await(`"init"`)
+		require.Nil(t, got[`"init"`].Error)
+	}
+	reload(config.Fork{Prompt: after, ReadOnly: true})
+	disabled := fork(locked, `,"_meta":{"towa":{"fork":{"prompt":"","readOnly":false}}}`)
+	text := strings.Join(check(disabled, false), "\n")
+	require.NotContains(t, text, before)
+	require.NotContains(t, text, after)
+	reload(config.Fork{Prompt: after})
+	require.Contains(t, strings.Join(check(fork(locked, ""), false), "\n"), after)
+	for _, method := range []string{"session/load", "session/resume"} {
+		w.Send(request(`5`, method, params(locked)+`}`))
+		got, _ := w.Await(`5`)
+		require.Nil(t, got[`5`].Error)
+		text := strings.Join(check(locked, true), "\n")
+		require.Contains(t, text, before)
+		require.NotContains(t, text, after)
+		w.Send(closeSession(`4`, string(locked)))
+		got, _ = w.Await(`4`)
+		require.Nil(t, got[`4`].Error)
+	}
 }
