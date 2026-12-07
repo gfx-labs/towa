@@ -272,17 +272,24 @@ func (s *Store) Sweep(ctx context.Context) (int, error) {
 // leftover reports whether name is one build or Delete gives a directory
 // while it works on it.
 func leftover(name string) bool {
+	_, ok := parseLeftover(name)
+	return ok
+}
+
+func parseLeftover(name string) (uuid.UUID, bool) {
 	rest, hidden := strings.CutPrefix(name, ".")
 	if !hidden {
-		return false
+		return uuid.UUID{}, false
 	}
 	for _, suffix := range []string{creatingSuffix, deletingSuffix} {
-		if id, ok := strings.CutSuffix(rest, suffix); ok {
-			parsed, err := uuid.Parse(id)
-			return err == nil && parsed.String() == id
+		if idStr, ok := strings.CutSuffix(rest, suffix); ok {
+			parsed, err := uuid.Parse(idStr)
+			if err == nil && parsed.String() == idStr {
+				return parsed, true
+			}
 		}
 	}
-	return false
+	return uuid.UUID{}, false
 }
 
 // SetMeta replaces the Title, Model, Mode, Dirs, Archived and State of a

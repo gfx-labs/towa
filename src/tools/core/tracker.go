@@ -78,6 +78,17 @@ func snapshot(ctx context.Context, path string) (fingerprint, error) {
 	return fingerprint{digest: digest, info: after}, nil
 }
 
+func canonicalPath(path string) string {
+	path = filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path))
+	}
+	return path
+}
+
 func same(a, b fingerprint) bool {
 	return a.digest == b.digest && os.SameFile(a.info, b.info) && a.info.ModTime().Equal(b.info.ModTime()) && changeTime(a.info).Equal(changeTime(b.info))
 }
@@ -88,7 +99,7 @@ func same(a, b fingerprint) bool {
 func (t *ReadTracker) Read(ctx context.Context, path string, read func() error) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	path = filepath.Clean(path)
+	path = canonicalPath(path)
 	before, err := snapshot(ctx, path)
 	if err != nil {
 		return err
@@ -116,7 +127,7 @@ func (t *ReadTracker) Read(ctx context.Context, path string, read func() error) 
 func (t *ReadTracker) Edit(ctx context.Context, path string, edit func() error) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	path = filepath.Clean(path)
+	path = canonicalPath(path)
 	old, ok := t.files[path]
 	if !ok {
 		return &UnreadError{Path: path}
@@ -141,7 +152,7 @@ func (t *ReadTracker) Edit(ctx context.Context, path string, edit func() error) 
 func (t *ReadTracker) Write(ctx context.Context, path string, write func() error) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.write(ctx, filepath.Clean(path), write)
+	return t.write(ctx, canonicalPath(path), write)
 }
 
 func (t *ReadTracker) write(ctx context.Context, path string, write func() error) error {

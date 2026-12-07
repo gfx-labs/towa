@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"runtime"
+	"path/filepath"
 	"strings"
 	"unicode/utf16"
 )
@@ -27,23 +27,24 @@ func resolveProgram(configured, override string) string {
 	if program != "" {
 		return program
 	}
-	if runtime.GOOS != "windows" {
-		return "bash"
-	}
-	if pwsh, err := exec.LookPath("pwsh"); err == nil {
-		return pwsh
-	}
-	return "powershell.exe"
+	return defaultProgram()
 }
 
-func isPowerShell(program string) bool {
+func executableStem(program string) string {
 	if i := strings.LastIndexAny(program, `/\`); i >= 0 {
 		program = program[i+1:]
 	}
 	base := strings.ToLower(program)
-	base = strings.TrimSuffix(base, ".exe")
-	base = strings.TrimSuffix(base, ".cmd")
-	return base == "pwsh" || base == "powershell"
+	switch filepath.Ext(base) {
+	case ".exe", ".cmd":
+		base = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	return base
+}
+
+func isPowerShell(program string) bool {
+	stem := executableStem(program)
+	return stem == "pwsh" || stem == "powershell"
 }
 
 func powershellScript(command string) string {

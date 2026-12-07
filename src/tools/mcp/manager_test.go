@@ -6,9 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"runtime"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 func textOf(t *testing.T, res *sdk.CallToolResult) string {
@@ -134,7 +133,7 @@ func TestIdleConnectionClosesAndReopens(t *testing.T) {
 			if transport == config.MCPTransportStdio {
 				// The idle close ended the first process and its child, and
 				// the next use started another.
-				require.Eventually(t, func() bool { return !alive(first.PID) && !alive(first.Child) }, 10*time.Second, 10*time.Millisecond)
+				require.Eventually(t, func() bool { return !ostest.Alive(first.PID) && !ostest.Alive(first.Child) }, 10*time.Second, 10*time.Millisecond)
 				require.NotEqual(t, first.PID, callPids(t, m, "s").PID)
 			}
 		})
@@ -163,8 +162,8 @@ func callPids(t *testing.T, m *Manager, server string) pidsOutput {
 	require.False(t, res.IsError, "%v", res.Content)
 	var out pidsOutput
 	require.NoError(t, json.Unmarshal([]byte(textOf(t, res)), &out))
-	require.True(t, alive(out.PID))
-	require.True(t, alive(out.Child))
+	require.True(t, ostest.Alive(out.PID))
+	require.True(t, ostest.Alive(out.Child))
 	return out
 }
 
@@ -178,8 +177,8 @@ func TestCloseKillsTheStdioProcessGroup(t *testing.T) {
 			require.NoError(t, m.Close())
 			// Close has reaped the server itself. The child is reaped by
 			// whoever inherits it.
-			assert.False(t, alive(pids.PID), "server %d is still running", pids.PID)
-			require.Eventually(t, func() bool { return !alive(pids.Child) }, 10*time.Second, 10*time.Millisecond,
+			assert.False(t, ostest.Alive(pids.PID), "server %d is still running", pids.PID)
+			require.Eventually(t, func() bool { return !ostest.Alive(pids.Child) }, 10*time.Second, 10*time.Millisecond,
 				"child %d is still running", pids.Child)
 		})
 	}
@@ -193,13 +192,11 @@ func TestCloseDoesNotWaitForAProcessOutsideTheGroup(t *testing.T) {
 			m := newTestManager(t, Options{Servers: []Server{stdioServer(t, "s", modeDetach)}})
 			res, err := m.CallTool(t.Context(), "s", "detach", jsontext.Value(`{"stream":`+strconv.Quote(stream)+`}`))
 			require.NoError(t, err)
-			if runtime.GOOS == "windows" && res.IsError && strings.Contains(strings.ToLower(textOf(t, res)), "access is denied") {
-				t.Skip("parent job forbids breakaway processes")
-			}
+			ostest.SkipIfBreakawayDenied(t, res.IsError, textOf(t, res))
 			require.False(t, res.IsError, "%v", res.Content)
 			var out pidsOutput
 			require.NoError(t, json.Unmarshal([]byte(textOf(t, res)), &out))
-			t.Cleanup(func() { _ = killPID(out.Child) })
+			t.Cleanup(func() { _ = ostest.Kill(out.Child) })
 
 			closed := make(chan error, 1)
 			go func() { closed <- m.Close() }()
@@ -209,8 +206,8 @@ func TestCloseDoesNotWaitForAProcessOutsideTheGroup(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("Close is waiting for the process that holds the pipe")
 			}
-			assert.False(t, alive(out.PID), "server %d is still running", out.PID)
-			assert.True(t, alive(out.Child), "child %d left the group and should not have been signalled", out.Child)
+			assert.False(t, ostest.Alive(out.PID), "server %d is still running", out.PID)
+			assert.True(t, ostest.Alive(out.Child), "child %d left the group and should not have been signalled", out.Child)
 		})
 	}
 }
@@ -218,11 +215,11 @@ func TestCloseDoesNotWaitForAProcessOutsideTheGroup(t *testing.T) {
 func TestServerThatDiesIsStartedAgain(t *testing.T) {
 	m := newTestManager(t, Options{Servers: []Server{stdioServer(t, "s", modeServe)}})
 	first := callPids(t, m, "s")
-	require.NoError(t, killPID(first.PID))
+	require.NoError(t, ostest.Kill(first.PID))
 	require.Eventually(t, func() bool { return !m.Connected("s") }, 10*time.Second, 10*time.Millisecond)
 	second := callPids(t, m, "s")
 	require.NotEqual(t, first.PID, second.PID)
-	require.Eventually(t, func() bool { return !alive(first.Child) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(first.Child) }, 10*time.Second, 10*time.Millisecond)
 }
 
 func TestConnectTimeout(t *testing.T) {

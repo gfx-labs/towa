@@ -9,10 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/filelock"
 )
 
@@ -69,32 +69,10 @@ func StateDir(xdgStateHome, home string) (string, error) {
 // StateDirEnv returns the auth store's directory from environ, following
 // XDG_STATE_HOME, HOME, and (on Windows) LOCALAPPDATA and USERPROFILE.
 func StateDirEnv(environ []string) (string, error) {
-	if dir, err := StateDir(lookupEnv(environ, "XDG_STATE_HOME"), lookupEnv(environ, "HOME")); err == nil {
-		return dir, nil
-	}
-	if runtime.GOOS == "windows" {
-		if dir := lookupEnv(environ, "LOCALAPPDATA"); dir != "" {
-			return filepath.Join(dir, "towa", "auth"), nil
-		}
-		if prof := lookupEnv(environ, "USERPROFILE"); prof != "" {
-			return filepath.Join(prof, ".local", "state", "towa", "auth"), nil
-		}
+	if dir := config.UserStateDir(environ, false); dir != "" {
+		return filepath.Join(dir, "auth"), nil
 	}
 	return "", errors.New("neither XDG_STATE_HOME nor HOME is set, so there is no place for the auth store")
-}
-
-func lookupEnv(environ []string, name string) string {
-	value := ""
-	for _, kv := range environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if k == name || (runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
-			value = v
-		}
-	}
-	return value
 }
 
 // plainName refuses a name that is not a plain file name. An account id

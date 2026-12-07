@@ -224,7 +224,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 		initialize,
 		request(`1`, "session/status", `{"sessionId":"`+id+`"}`),
 		request(`2`, "session/list", `{}`),
-		request(`3`, "session/list", `{"cwd":"/elsewhere"}`),
+		request(`3`, "session/list", `{"cwd":`+strconv.Quote(absTestPath("elsewhere"))+`}`),
 		loadRequest(`4`, id, absTestPath("elsewhere")),
 		loadRequest(`5`, uuid.NewV7().String(), workDir),
 		loadRequest(`6`, "not-an-id", workDir),

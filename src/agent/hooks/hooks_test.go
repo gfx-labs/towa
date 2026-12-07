@@ -3,6 +3,7 @@ package hooks_test
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/transcript"
 )
 
@@ -36,7 +38,7 @@ func TestMain(m *testing.M) {
 func runHookHelper(mode string, args []string) {
 	switch mode {
 	case "sleep":
-		select {}
+		ostest.SleepForever()
 	case "record":
 		data, err := io.ReadAll(os.Stdin)
 		if err == nil && len(args) >= 1 {
@@ -80,7 +82,7 @@ func runHookHelper(mode string, args []string) {
 		os.Exit(3)
 	case "kill":
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		killSelf()
+		ostest.KillSelf()
 	case "big":
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		_, _ = fmt.Printf(`{"decision":"allow"}%4096s`, "")
@@ -99,7 +101,7 @@ func runHookHelper(mode string, args []string) {
 			os.Exit(1)
 		}
 		if mode == "spawn-hold" {
-			select {}
+			ostest.SleepForever()
 		}
 		_, _ = os.Stdout.WriteString(`{"decision":"allow"}` + "\n")
 	}
@@ -278,7 +280,7 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 		var herr *hooks.Error
 		require.ErrorAs(t, err, &herr)
 		require.Equal(t, hooks.KindStart, herr.Kind)
-		require.ErrorIs(t, err, os.ErrNotExist)
+		require.True(t, errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound), "unexpected error: %v", err)
 		require.Equal(t, hooks.Deny, d.Action)
 	})
 
@@ -339,7 +341,7 @@ func TestATimeoutKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	require.Less(t, time.Since(start), long/2)
 
 	child := waitForPID(t, pidFile)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }
 
 func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
@@ -358,7 +360,7 @@ func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 		done <- outcome{d, err}
 	}()
 	child := waitForPID(t, pidFile)
-	require.True(t, alive(child))
+	require.True(t, ostest.Alive(child))
 	cancel()
 
 	got := <-done
@@ -367,7 +369,7 @@ func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	require.Equal(t, hooks.KindCancelled, herr.Kind)
 	require.ErrorIs(t, got.err, context.Canceled)
 	require.Equal(t, hooks.Deny, got.d.Action)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }
 
 // A hook that answers and exits, but leaves a process holding its output,
@@ -384,5 +386,5 @@ func TestAProcessLeftHoldingTheOutputIsATimeout(t *testing.T) {
 	require.Equal(t, hooks.KindTimeout, herr.Kind)
 	require.Equal(t, hooks.Deny, d.Action)
 	child := waitForPID(t, pidFile)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }

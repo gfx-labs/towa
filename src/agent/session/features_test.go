@@ -335,7 +335,7 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		require.Equal(t, "be brief", turn.SystemPrompt.Content[0].Text.Text)
 		require.Len(t, turn.McpServers, 1)
 		require.Equal(t, "docs", turn.McpServers[0].Http.Name)
-		require.Equal(t, absTestPath("work", "sub"), turn.Cwd)
+		require.Equal(t, workDir+"/sub", turn.Cwd)
 		require.Equal(t, []string{"notes.md"}, turn.ContextFiles)
 		require.Equal(t, []string{"~/skills"}, turn.SkillsDirs)
 
@@ -509,7 +509,7 @@ func TestStatusOptionsAndTitle(t *testing.T) {
 		w.Send(
 			request(`1`, "session/status", `{"sessionId":"`+id+`"}`),
 			request(`2`, "session/status", `{"sessionId":"nope"}`),
-			request(`3`, "session/options", `{"cwd":"/elsewhere"}`),
+			request(`3`, "session/options", `{"cwd":`+strconv.Quote(absTestPath("elsewhere"))+`}`),
 			request(`4`, "session/options", `{"cwd":"relative"}`),
 		)
 		got, others := w.Await(`1`, `2`, `3`, `4`)

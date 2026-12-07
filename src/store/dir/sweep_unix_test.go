@@ -7,11 +7,12 @@ import (
 	"os"
 	"syscall"
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/require"
 )
 
-func holdBusyWorkDir(t *testing.T, _, busy string) io.Closer {
+func holdBusyWorkDir(t *testing.T, _, busy string, _ uuid.UUID) io.Closer {
 	t.Helper()
 	held, err := os.Open(busy)
 	require.NoError(t, err)

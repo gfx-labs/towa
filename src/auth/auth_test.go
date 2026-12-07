@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +25,7 @@ import (
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 // The variables that make the test binary act as one towa process
@@ -73,7 +73,7 @@ func runKeyCommandHelper(mode string, args []string) {
 		os.Exit(3)
 	case "empty":
 	case "sleep":
-		select {}
+		ostest.SleepForever()
 	}
 }
 
@@ -275,20 +275,16 @@ func TestProcessesShareOneRefresh(t *testing.T) {
 
 	// What is left on disk: the one file of logins and the lock files,
 	// readable by the owner only, and no temporary file.
-	if runtime.GOOS != "windows" {
-		info, err := os.Stat(dir)
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
-	}
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	ostest.RequirePerm(t, info, 0o700)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	names := []string{}
 	for _, entry := range entries {
-		if runtime.GOOS != "windows" {
-			info, err := entry.Info()
-			require.NoError(t, err)
-			require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), entry.Name())
-		}
+		info, err := entry.Info()
+		require.NoError(t, err)
+		ostest.RequirePerm(t, info, 0o600, entry.Name())
 		names = append(names, entry.Name())
 	}
 	require.Equal(t, []string{"account.work.lock", "auth.json", "auth.json.lock"}, names)
@@ -401,20 +397,16 @@ func TestMCPTokenStorage(t *testing.T) {
 	require.Error(t, store.SaveMCP("", auth.MCPTokens{}))
 
 	// Every file is in the one directory, whatever the name held.
-	if runtime.GOOS != "windows" {
-		info, err := os.Stat(filepath.Join(dir, "mcp"))
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
-	}
+	info, err := os.Stat(filepath.Join(dir, "mcp"))
+	require.NoError(t, err)
+	ostest.RequirePerm(t, info, 0o700)
 	entries, err := os.ReadDir(filepath.Join(dir, "mcp"))
 	require.NoError(t, err)
 	require.Len(t, entries, len(names))
-	if runtime.GOOS != "windows" {
-		for _, entry := range entries {
-			info, err := entry.Info()
-			require.NoError(t, err)
-			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-		}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		require.NoError(t, err)
+		ostest.RequirePerm(t, info, 0o600)
 	}
 	top, err := os.ReadDir(dir)
 	require.NoError(t, err)
@@ -550,7 +542,7 @@ func TestStoreRefusesAFileOthersCanRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "r", kept.RefreshToken)
 
-	if runtime.GOOS != "windows" {
+	if ostest.SupportsPOSIXPerms() {
 		require.NoError(t, os.Chmod(filepath.Join(dir, "auth.json"), 0o644))
 		_, err = store.Load("work")
 		require.Error(t, err)

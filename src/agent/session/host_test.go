@@ -57,6 +57,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 	options.Store = st
 	host, err := session.NewHost(options)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 
 	// The first connection makes a session, runs a turn and starts one
 	// that does not end.

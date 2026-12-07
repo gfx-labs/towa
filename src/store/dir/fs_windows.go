@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"uuid"
 
 	"golang.org/x/sys/windows"
@@ -80,11 +79,8 @@ func (s *Store) lockRoot(how filelock.Mode) (io.Closer, error) {
 // .deleting, or final id) to one lock key so Delete's pre-rename lock matches
 // Sweep's post-rename probe.
 func sessionLockKey(name string) string {
-	name = strings.TrimPrefix(name, ".")
-	for _, suffix := range []string{creatingSuffix, deletingSuffix} {
-		if trimmed, ok := strings.CutSuffix(name, suffix); ok {
-			return trimmed
-		}
+	if id, ok := parseLeftover(name); ok {
+		return id.String()
 	}
 	return name
 }

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -237,20 +236,6 @@ func (l *layers) load(ctx *kong.Context) error {
 	}
 	ctx.AddResolver(l)
 	return nil
-}
-
-func sameEnvName(a, b string) bool {
-	return a == b || (runtime.GOOS == "windows" && strings.EqualFold(a, b))
-}
-
-func cutEnvPrefix(name, prefix string) (string, bool) {
-	if runtime.GOOS == "windows" {
-		if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-			return name[len(prefix):], true
-		}
-		return "", false
-	}
-	return strings.CutPrefix(name, prefix)
 }
 
 // check reports a name under prefix in a file's values that is not a key or

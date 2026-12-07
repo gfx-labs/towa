@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +15,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/core"
 	"github.com/gfx-labs/towa/src/tools/jobs"
@@ -54,7 +54,7 @@ func TestFileToolsShareOneSessionsReadState(t *testing.T) {
 	require.NoError(t, err)
 	cfg := loaded.Config.Tools
 	cfg.Todo.Enabled = true
-	env := tools.Env{Cwd: t.TempDir()}
+	env := tools.Env{Cwd: ostest.TempDir(t)}
 	var tracker core.ReadTracker
 	var shown []acp.PlanEntry
 	set := assemble(t, env, cfg, core.Deps{Reads: &tracker, Jobs: jobs.NewSet(), ShowPlan: func(_ context.Context, _ tools.Env, entries []acp.PlanEntry) error {
@@ -169,7 +169,7 @@ func TestApplyPatchChangesFilesAndKeepsWhatWasAppliedBeforeAFailure(t *testing.T
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
 	cfg := loaded.Config.Tools
-	env := tools.Env{Cwd: t.TempDir()}
+	env := tools.Env{Cwd: ostest.TempDir(t)}
 	set := assemble(t, env, cfg, core.Deps{Reads: new(core.ReadTracker), Jobs: jobs.NewSet()})
 	existing := filepath.Join(env.Cwd, "existing.txt")
 	require.NoError(t, os.WriteFile(existing, []byte("keep\nold\n"), 0o600))
@@ -226,28 +226,14 @@ func TestApplyPatchChangesFilesAndKeepsWhatWasAppliedBeforeAFailure(t *testing.T
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 }
 
-func shellToolNames() (runName, outputName, stopName string) {
-	if runtime.GOOS == "windows" {
-		return "powershell", "powershell_output", "powershell_stop"
-	}
-	return "bash", "bash_output", "bash_stop"
-}
-
-func shellCmd(unix, ps string) string {
-	if runtime.GOOS == "windows" {
-		return ps
-	}
-	return unix
-}
-
 func TestBashRunsACommandAndRefusesABadTimeout(t *testing.T) {
-	shellName, _, _ := shellToolNames()
+	shellName, _, _ := ostest.ShellToolNames()
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
-	env := tools.Env{Cwd: t.TempDir()}
+	env := tools.Env{Cwd: ostest.TempDir(t)}
 	set := assemble(t, env, loaded.Config.Tools, core.Deps{Reads: new(core.ReadTracker), Jobs: jobs.NewSet()})
 	result := run(t, set, env, shellName, map[string]any{
-		"command": shellCmd("printf 'real command output'; printf saved > created.txt", "[Console]::Out.Write('real command output'); [IO.File]::WriteAllText('created.txt', 'saved')"),
+		"command": ostest.ShellCommand("printf 'real command output'; printf saved > created.txt", "[Console]::Out.Write('real command output'); [IO.File]::WriteAllText('created.txt', 'saved')"),
 		"timeout": 2000.5,
 	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
@@ -256,20 +242,20 @@ func TestBashRunsACommandAndRefusesABadTimeout(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "saved", string(data))
 	result = run(t, set, env, shellName, map[string]any{
-		"command": shellCmd("printf failed; exit 7", "[Console]::Out.Write('failed'); exit 7"),
+		"command": ostest.ShellCommand("printf failed; exit 7", "[Console]::Out.Write('failed'); exit 7"),
 	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "Exit code 7")
 	for _, timeout := range []float64{-1, 0.0000001} {
 		result = run(t, set, env, shellName, map[string]any{
-			"command": shellCmd("printf forbidden > refused.txt", "[IO.File]::WriteAllText('refused.txt', 'forbidden')"),
+			"command": ostest.ShellCommand("printf forbidden > refused.txt", "[IO.File]::WriteAllText('refused.txt', 'forbidden')"),
 			"timeout": timeout,
 		})
 		require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 		require.NoFileExists(t, filepath.Join(env.Cwd, "refused.txt"))
 	}
 	result = run(t, set, env, shellName, map[string]any{
-		"command": shellCmd("sleep 30", "Start-Sleep -Seconds 30"),
+		"command": ostest.ShellCommand("sleep 30", "Start-Sleep -Seconds 30"),
 		"timeout": 20,
 	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
@@ -277,19 +263,19 @@ func TestBashRunsACommandAndRefusesABadTimeout(t *testing.T) {
 }
 
 func TestBackgroundCommandsWriteUnderTMPDIRAndAreWaitedForAndStopped(t *testing.T) {
-	shellName, outputName, stopName := shellToolNames()
+	shellName, outputName, stopName := ostest.ShellToolNames()
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("TMP", tmp)
 	t.Setenv("TEMP", tmp)
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
-	env := tools.Env{SessionID: "s1", Cwd: t.TempDir()}
+	env := tools.Env{SessionID: "s1", Cwd: ostest.TempDir(t)}
 	jobSet := jobs.NewSet()
 	set := assemble(t, env, loaded.Config.Tools, core.Deps{Reads: new(core.ReadTracker), Jobs: jobSet})
 
 	result := run(t, set, env, shellName, map[string]any{
-		"command":           shellCmd("echo started; sleep 0.2; echo done; exit 3", "Write-Output 'started'; Start-Sleep -Milliseconds 200; Write-Output 'done'; exit 3"),
+		"command":           ostest.ShellCommand("echo started; sleep 0.2; echo done; exit 3", "Write-Output 'started'; Start-Sleep -Milliseconds 200; Write-Output 'done'; exit 3"),
 		"run_in_background": true,
 	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
@@ -307,7 +293,7 @@ func TestBackgroundCommandsWriteUnderTMPDIRAndAreWaitedForAndStopped(t *testing.
 	require.Empty(t, jobSet.Take(), "a job the model waited for is not reported again")
 
 	result = run(t, set, env, shellName, map[string]any{
-		"command":           shellCmd("echo waiting; sleep 30", "Write-Output 'waiting'; Start-Sleep -Seconds 30"),
+		"command":           ostest.ShellCommand("echo waiting; sleep 30", "Write-Output 'waiting'; Start-Sleep -Seconds 30"),
 		"run_in_background": true,
 	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
@@ -324,7 +310,7 @@ func TestBackgroundCommandsWriteUnderTMPDIRAndAreWaitedForAndStopped(t *testing.
 	require.NoError(t, jobSet.Close())
 	require.NoDirExists(t, filepath.Dir(paths[1]))
 	result = run(t, set, env, shellName, map[string]any{
-		"command":           shellCmd("true", "Write-Output ok"),
+		"command":           ostest.ShellCommand("true", "Write-Output ok"),
 		"run_in_background": true,
 	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
@@ -335,7 +321,7 @@ func TestBackgroundCommandsWriteUnderTMPDIRAndAreWaitedForAndStopped(t *testing.
 func TestTitlesNameTheFileOrCommand(t *testing.T) {
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
-	env := tools.Env{Cwd: t.TempDir()}
+	env := tools.Env{Cwd: ostest.TempDir(t)}
 	set := assemble(t, env, loaded.Config.Tools, core.Deps{Reads: new(core.ReadTracker), Jobs: jobs.NewSet()})
 	title := func(name string, input any) string {
 		t.Helper()
@@ -353,14 +339,14 @@ func TestTitlesNameTheFileOrCommand(t *testing.T) {
 		require.Contains(t, got, filepath.Join("src", "main.go"), name)
 		require.NotContains(t, got, env.Cwd, name)
 	}
-	outside := filepath.Join(t.TempDir(), "other.go")
+	outside := filepath.Join(ostest.TempDir(t), "other.go")
 	require.Contains(t, title("read", map[string]any{"file_path": outside}), outside)
 	require.Contains(t, title("read", map[string]any{"file_path": inside, "offset": 10, "limit": 5}), "14")
 	patchText := "*** Begin Patch\n*** Add File: a.go\n+x\n*** Update File: b.go\n@@\n-y\n+z\n*** End Patch"
 	got := title("apply_patch", map[string]any{"patch_text": patchText})
 	require.Contains(t, got, "a.go")
 	require.Contains(t, got, "b.go")
-	shellName, _, _ := shellToolNames()
+	shellName, _, _ := ostest.ShellToolNames()
 	require.Contains(t, title(shellName, map[string]any{"command": "go test ./...\necho done"}), "go test ./...")
 	require.Equal(t, "Run the tests", title(shellName, map[string]any{"command": "go test ./...", "description": "Run the tests"}))
 }

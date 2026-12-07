@@ -5,7 +5,6 @@ package cli
 import (
 	"errors"
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/windows"
 )
@@ -15,13 +14,6 @@ func closeStdioFile(f *os.File) error {
 	// Serve unblocks promptly when a context stops stdio.
 	_ = windows.CancelIoEx(windows.Handle(f.Fd()), nil)
 	return f.Close()
-}
-
-func defaultSystemDir() string {
-	if dir := os.Getenv("ProgramData"); dir != "" {
-		return filepath.Join(dir, "towa")
-	}
-	return filepath.Join(`C:\ProgramData`, "towa")
 }
 
 func isStdioAbort(err error) bool {

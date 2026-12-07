@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/core"
 	"github.com/gfx-labs/towa/src/tools/jobs"
@@ -277,8 +279,10 @@ func TestBatchEntriesInTheFunctionsNamespaceRunAndTheirJobsEndUnderTheBatch(t *t
 	require.NoError(t, err)
 	d := loop.Dispatcher{Tools: set, Schemas: schemas, Env: env, Logger: slog.New(slog.DiscardHandler), Update: func(acp.SessionToolCallUpdate) {}}
 
+	shellName, _, _ := ostest.ShellToolNames()
+	shellCmd := ostest.ShellCommand("printf 'hello\\n\\n'", "[Console]::Out.Write(\"hello`n`n\")")
 	res := d.Run(t.Context(), []transcript.ToolCall{{ID: "batch1", Name: bt.Spec.Name, Input: jsontext.Value(
-		`{"tool_calls":[{"tool":"functions.read","file_path":"a.txt"},{"tool":"functions.bash","command":"printf 'hello\\n\\n'","run_in_background":true}]}`)}})
+		`{"tool_calls":[{"tool":"functions.read","file_path":"a.txt"},{"tool":"functions.` + shellName + `","command":` + strconv.Quote(shellCmd) + `,"run_in_background":true}]}`)}})
 	require.NoError(t, res.Err)
 	output := text(tools.Result{Parts: res.Results[0].Parts})
 	require.Equal(t, transcript.OutcomeCompleted, res.Results[0].Outcome, output)

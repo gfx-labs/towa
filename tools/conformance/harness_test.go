@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -43,10 +42,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	binary = filepath.Join(dir, "towa")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
+	binary = filepath.Join(dir, "towa"+binaryExt)
 	// Built from the repository root: cmd/towa is in the root module,
 	// and go build refuses a package outside the module it runs in.
 	build := exec.Command("go", "build", "-o", binary, "./cmd/towa")

@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 // The account commands from the command line to the files: a login through
@@ -98,9 +98,7 @@ accounts:
 	require.Contains(t, out, "work is logged in")
 	info, err := os.Stat(file)
 	require.NoError(t, err)
-	if runtime.GOOS != "windows" {
-		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	}
+	ostest.RequirePerm(t, info, 0o600)
 
 	out, err = run("accounts")
 	require.NoError(t, err)

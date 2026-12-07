@@ -11,13 +11,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"golang.org/x/sys/windows"
 
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/tools/shell"
 	"github.com/gfx-labs/towa/src/transcript"
@@ -33,9 +32,7 @@ func TestMain(m *testing.M) {
 		cmd := exec.Command(os.Args[0])
 		cmd.Env = append(os.Environ(), envBreakawayRole+"=hold-pipe")
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB | windows.DETACHED_PROCESS,
-		}
+		cmd.SysProcAttr = ostest.DetachSysProcAttr()
 		if err := cmd.Start(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -43,30 +40,8 @@ func TestMain(m *testing.M) {
 		fmt.Println(cmd.Process.Pid)
 		os.Exit(0)
 	case "hold-pipe":
-		select {}
+		ostest.SleepForever()
 	}
-}
-
-func alive(pid int) bool {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
-	if err != nil {
-		return false
-	}
-	defer windows.CloseHandle(h) //nolint:errcheck // read-only probe
-	var code uint32
-	if err := windows.GetExitCodeProcess(h, &code); err != nil {
-		return false
-	}
-	return code == uint32(windows.STATUS_PENDING)
-}
-
-func killPID(pid int) {
-	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(h) //nolint:errcheck // cleanup
-	_ = windows.TerminateProcess(h, 1)
 }
 
 func psQuote(s string) string {
@@ -174,16 +149,16 @@ func TestCancelAndTimeoutKillProcessTree(t *testing.T) {
 		CancelGrace: time.Second,
 	}, func() bool {
 		pid, err := strconv.Atoi(strings.TrimSpace(s.String()))
-		return err == nil && pid > 0 && alive(pid)
+		return err == nil && pid > 0 && ostest.Alive(pid)
 	})
 	child, err := strconv.Atoi(strings.TrimSpace(res.Output))
 	require.NoError(t, err)
-	t.Cleanup(func() { killPID(child) })
+	t.Cleanup(func() { _ = ostest.Kill(child) })
 	require.Equal(t, shell.EndCancelled, res.End)
 	require.True(t, res.Started)
 	require.Equal(t, transcript.OutcomeUnknown, res.Outcome())
 	require.False(t, res.PipeHeld)
-	require.Eventually(t, func() bool { return !alive(child) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 10*time.Millisecond)
 
 	s2 := &stream{}
 	e.Progress = s2.progress
@@ -194,10 +169,10 @@ func TestCancelAndTimeoutKillProcessTree(t *testing.T) {
 	require.NoError(t, err)
 	child2, err := strconv.Atoi(strings.TrimSpace(res.Output))
 	require.NoError(t, err)
-	t.Cleanup(func() { killPID(child2) })
+	t.Cleanup(func() { _ = ostest.Kill(child2) })
 	require.Equal(t, shell.EndTimedOut, res.End)
 	require.Equal(t, transcript.OutcomeFailed, res.Outcome())
-	require.Eventually(t, func() bool { return !alive(child2) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child2) }, 10*time.Second, 10*time.Millisecond)
 }
 
 func TestAProcessLeftBehindDoesNotHoldTheRun(t *testing.T) {
@@ -218,7 +193,7 @@ func TestAProcessLeftBehindDoesNotHoldTheRun(t *testing.T) {
 		t.Fatalf("unexpected child pid output: %q", res.Output)
 	}
 	require.NoError(t, err)
-	t.Cleanup(func() { killPID(child) })
+	t.Cleanup(func() { _ = ostest.Kill(child) })
 	require.Equal(t, shell.EndExited, res.End)
 	require.True(t, res.PipeHeld)
 	require.Less(t, res.Duration, 10*time.Second)

@@ -14,6 +14,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 // newTestPool returns a pool that is closed when the test ends.
@@ -48,8 +49,8 @@ func TestSharedServerHasOneConnectionForEverySession(t *testing.T) {
 	c, _, err := b.acquire(ctx, "shared")
 	require.NoError(t, err)
 	require.NoError(t, a.Close())
-	require.False(t, alive(ownPids.PID), "the session's own server ended with it")
-	require.True(t, alive(sharedPids.PID))
+	require.False(t, ostest.Alive(ownPids.PID), "the session's own server ended with it")
+	require.True(t, ostest.Alive(sharedPids.PID))
 	c.release()
 	require.Equal(t, sharedPids.PID, callPids(t, b, "shared").PID)
 	_, err = a.ListTools(ctx, "shared")
@@ -59,14 +60,14 @@ func TestSharedServerHasOneConnectionForEverySession(t *testing.T) {
 	// the server again.
 	pool.m.idleClose = 100 * time.Millisecond
 	callPids(t, b, "shared")
-	require.Eventually(t, func() bool { return !b.Connected("shared") && !alive(sharedPids.PID) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return !b.Connected("shared") && !ostest.Alive(sharedPids.PID) }, 10*time.Second, 10*time.Millisecond)
 	pool.m.idleClose = time.Hour
 	again := callPids(t, b, "shared")
 	require.NotEqual(t, sharedPids.PID, again.PID)
 
 	// The pool closing ends the server for every session, for good.
 	require.NoError(t, pool.Close())
-	require.False(t, alive(again.PID))
+	require.False(t, ostest.Alive(again.PID))
 	_, err = b.CallTool(ctx, "shared", "echo", jsontext.Value(`{"text":"x"}`))
 	require.ErrorIs(t, err, ErrClosed)
 }

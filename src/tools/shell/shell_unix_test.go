@@ -3,9 +3,7 @@
 package shell_test
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/tools/shell"
 	"github.com/gfx-labs/towa/src/transcript"
@@ -38,28 +37,6 @@ func TestPerCallProgramAndLogin(t *testing.T) {
 			require.Equal(t, "ordinary", res.Output)
 		}
 	}
-}
-
-func alive(pid int) bool {
-	if err := syscall.Kill(pid, 0); err != nil {
-		return false
-	}
-	stat, err := readProcState(pid)
-	return err != nil || stat != 'Z'
-}
-
-func readProcState(pid int) (byte, error) {
-	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return 0, err
-	}
-	// The state follows the command name, which is in parentheses and may
-	// itself hold a parenthesis.
-	end := bytes.LastIndexByte(stat, ')')
-	if end < 0 || end+2 >= len(stat) {
-		return 0, fmt.Errorf("unexpected /proc/%d/stat", pid)
-	}
-	return stat[end+2], nil
 }
 
 func TestRunReportsOutputAndExitStatus(t *testing.T) {
@@ -122,7 +99,7 @@ func TestCancelKillsTheWholeProcessGroup(t *testing.T) {
 	require.Eventually(t, func() bool { return strings.HasSuffix(s.String(), "\n") }, 10*time.Second, 5*time.Millisecond)
 	child, err := strconv.Atoi(strings.TrimSpace(s.String()))
 	require.NoError(t, err)
-	require.True(t, alive(child))
+	require.True(t, ostest.Alive(child))
 
 	cancel()
 	got := <-done
@@ -133,7 +110,7 @@ func TestCancelKillsTheWholeProcessGroup(t *testing.T) {
 	require.Equal(t, "killed", got.res.StopSignal)
 	require.Equal(t, transcript.OutcomeUnknown, got.res.Outcome())
 	require.False(t, got.res.PipeHeld)
-	require.Eventually(t, func() bool { return !alive(child) }, 10*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 5*time.Millisecond)
 }
 
 // The command catches SIGTERM, says so and exits 0. With a grace period it
@@ -189,7 +166,7 @@ func TestACommandThatIgnoresTermIsKilledAfterTheGracePeriod(t *testing.T) {
 	require.Equal(t, "killed", res.Signal)
 	child, err := strconv.Atoi(strings.TrimSpace(res.Output))
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return !alive(child) }, 10*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 5*time.Millisecond)
 }
 
 // The command exits on SIGTERM and leaves a child ignoring SIGTERM behind.
@@ -223,7 +200,7 @@ func TestAChildLeftInTheGroupIsKilledAfterTheCommandExits(t *testing.T) {
 	require.False(t, res.PipeHeld)
 	child, err := strconv.Atoi(strings.TrimSpace(res.Output))
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return !alive(child) }, 10*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 5*time.Millisecond)
 }
 
 func TestACallMayAskForLessOutputAndNeverMore(t *testing.T) {
@@ -272,7 +249,7 @@ func TestTimeoutKillsTheGroup(t *testing.T) {
 	require.Equal(t, transcript.OutcomeFailed, res.Outcome())
 	child, err := strconv.Atoi(strings.TrimSpace(res.Output))
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return !alive(child) }, 10*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 5*time.Millisecond)
 }
 
 // A process that leaves the group keeps the pipe open after the command

@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
-	"strings"
 )
 
 // Store configures where sessions are kept. src/store/dir reads it.
@@ -53,35 +51,8 @@ func (s Store) Dir(environ []string) (string, error) {
 	if s.Root != "" {
 		return s.Root, nil
 	}
-	if state := storeEnv(environ, "XDG_STATE_HOME"); filepath.IsAbs(state) {
-		return filepath.Join(state, "towa", "sessions"), nil
-	}
-	if home := storeEnv(environ, "HOME"); filepath.IsAbs(home) {
-		return filepath.Join(home, ".local", "state", "towa", "sessions"), nil
-	}
-	if runtime.GOOS == "windows" {
-		if dir := storeEnv(environ, "LOCALAPPDATA"); filepath.IsAbs(dir) {
-			return filepath.Join(dir, "towa", "sessions"), nil
-		}
-		if prof := storeEnv(environ, "USERPROFILE"); filepath.IsAbs(prof) {
-			return filepath.Join(prof, ".local", "state", "towa", "sessions"), nil
-		}
+	if dir := UserStateDir(environ, true); dir != "" {
+		return filepath.Join(dir, "sessions"), nil
 	}
 	return "", errors.New("store.root is not set, and neither XDG_STATE_HOME nor HOME is an absolute path to derive it from")
-}
-
-// storeEnv returns the value of name in environ, or "" when it is not set.
-// The last assignment wins, as it does for a process.
-func storeEnv(environ []string, name string) string {
-	value := ""
-	for _, kv := range environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if k == name || (runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
-			value = v
-		}
-	}
-	return value
 }

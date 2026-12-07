@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,16 +16,12 @@ import (
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/provider"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 func symlinkOrSkip(t *testing.T, oldname, newname string) {
 	t.Helper()
-	if err := os.Symlink(oldname, newname); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("symlinks unavailable on Windows: %v", err)
-		}
-		require.NoError(t, err)
-	}
+	ostest.Symlink(t, oldname, newname)
 }
 
 func write(t *testing.T, path, body string) string {
@@ -195,9 +190,7 @@ func TestAFileThatCannotBeReadIsAnErrorWithItsPath(t *testing.T) {
 		require.Equal(t, missing, pe.Path)
 	})
 	t.Run("unreadable AGENTS.md", func(t *testing.T) {
-		if runtime.GOOS == "windows" || os.Getuid() == 0 {
-			t.Skip("permissions cannot prevent owner read")
-		}
+		ostest.SkipIfOwnerReadUnpreventable(t)
 		path := write(t, filepath.Join(tr.repo, "AGENTS.md"), "root")
 		require.NoError(t, os.Chmod(path, 0))
 		t.Cleanup(func() { require.NoError(t, os.Remove(path)) })

@@ -1,4 +1,4 @@
-package mcp
+package ostest
 
 import (
 	"fmt"
@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// readProcState returns the state letter of a process from ps.
 func readProcState(pid int) (byte, error) {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	if err != nil {

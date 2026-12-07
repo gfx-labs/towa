@@ -1,21 +1,10 @@
-//go:build linux || darwin
-
-package procgroup_test
+package ostest
 
 import (
 	"bytes"
 	"fmt"
 	"os"
-	"syscall"
 )
-
-func alive(pid int) bool {
-	if err := syscall.Kill(pid, 0); err != nil {
-		return false
-	}
-	stat, err := readProcState(pid)
-	return err != nil || stat != 'Z'
-}
 
 func readProcState(pid int) (byte, error) {
 	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
@@ -29,8 +18,4 @@ func readProcState(pid int) (byte, error) {
 		return 0, fmt.Errorf("unexpected /proc/%d/stat", pid)
 	}
 	return stat[end+2], nil
-}
-
-func killPID(pid int) error {
-	return syscall.Kill(pid, syscall.SIGKILL)
 }

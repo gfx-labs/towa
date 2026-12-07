@@ -18,6 +18,7 @@ import (
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 // serverModeEnv makes the test binary run as an MCP server on its stdin and
@@ -46,7 +47,7 @@ func TestMain(m *testing.M) {
 	case "":
 		os.Exit(m.Run())
 	case modeMute:
-		select {}
+		ostest.SleepForever()
 	case modeServe, modeLinger, modeVanish, modeDetach:
 		server := newTestServer()
 		if mode == modeDetach {
@@ -57,7 +58,7 @@ func TestMain(m *testing.M) {
 				// A signal to the server's group does not reach the child.
 				child := exec.Command(os.Args[0])
 				child.Env = append(os.Environ(), serverModeEnv+"="+modeMute)
-				child.SysProcAttr = detachSysProcAttr()
+				child.SysProcAttr = ostest.DetachSysProcAttr()
 				if in.Stream == "stdout" {
 					child.Stdout = os.Stdout
 				} else {
@@ -84,7 +85,7 @@ func TestMain(m *testing.M) {
 		}
 		err := server.Run(context.Background(), &sdk.StdioTransport{})
 		if mode == modeLinger {
-			select {}
+			ostest.SleepForever()
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

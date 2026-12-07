@@ -277,7 +277,7 @@ func (accountsCmd) Run(loaded *config.Loaded, h Host) error {
 			case len(a.APIKeyCommand) > 0:
 				// Listing the accounts does not run the command.
 				state = "key from the command " + a.APIKeyCommand[0]
-			case lookup(h.Environ, a.APIKeyEnv) == "":
+			case config.Getenv(h.Environ, a.APIKeyEnv) == "":
 				state = a.APIKeyEnv + " is not set"
 			default:
 				state = a.APIKeyEnv + " is set"

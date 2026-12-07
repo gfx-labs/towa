@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/transcript"
 )
 
@@ -60,10 +60,7 @@ type session struct {
 }
 
 func absTestPath(elems ...string) string {
-	if runtime.GOOS == "windows" {
-		return filepath.Join(append([]string{`C:\`}, elems...)...)
-	}
-	return filepath.Join(append([]string{"/"}, elems...)...)
+	return ostest.AbsPath(elems...)
 }
 
 func newSession(t *testing.T, s store.Store) *session {
@@ -517,9 +514,10 @@ func TestSweepRemovesWhatACrashLeft(t *testing.T) {
 	gone := filepath.Join(root, "."+uuid.NewV7().String()+".deleting")
 	require.NoError(t, os.CopyFS(gone, os.DirFS(s.SessionDir(sess.meta.ID))))
 	// One that a running call holds, as build and Delete hold theirs.
-	busy := filepath.Join(root, "."+uuid.NewV7().String()+".creating")
+	busyID := uuid.NewV7()
+	busy := filepath.Join(root, "."+busyID.String()+".creating")
 	require.NoError(t, os.Mkdir(busy, 0o700))
-	held := holdBusyWorkDir(t, root, busy)
+	held := holdBusyWorkDir(t, root, busy, busyID)
 
 	listed, err := s.List(t.Context(), store.Filter{})
 	require.NoError(t, err)
@@ -622,11 +620,7 @@ func TestBlobs(t *testing.T) {
 	require.NoError(t, err)
 	// A visible hash might belong to a publisher that has not synced yet.
 	// This call must flush its own file and both namespace boundaries.
-	wantSyncs := int64(3)
-	if runtime.GOOS == "windows" {
-		wantSyncs = 1
-	}
-	assert.GreaterOrEqual(t, s.Stats().Syncs-before.Syncs, wantSyncs)
+	assert.GreaterOrEqual(t, s.Stats().Syncs-before.Syncs, ostest.DuplicateBlobMinSyncs())
 	assert.Equal(t, stored, again)
 	files, err := os.ReadDir(filepath.Join(s.SessionDir(id), "blobs"))
 	require.NoError(t, err)

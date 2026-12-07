@@ -5,8 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -23,13 +21,11 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 func absTestPath(elems ...string) string {
-	if runtime.GOOS == "windows" {
-		return filepath.Join(append([]string{`C:\`}, elems...)...)
-	}
-	return filepath.Join(append([]string{"/"}, elems...)...)
+	return ostest.AbsPath(elems...)
 }
 
 var (
@@ -92,6 +88,8 @@ func serveWith(t *testing.T, turn session.TurnFunc, adjust func(*session.Options
 	t.Cleanup(func() {
 		w.Close()
 		<-served
+		require.NoError(t, agent.Close(context.Background()))
+		require.NoError(t, host.Close(context.Background()))
 	})
 	return w
 }

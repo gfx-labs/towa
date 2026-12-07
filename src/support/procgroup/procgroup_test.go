@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/support/procgroup"
 )
 
@@ -29,9 +30,9 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		fmt.Println(cmd.Process.Pid)
-		select {}
+		ostest.SleepForever()
 	case "grandchild":
-		select {}
+		ostest.SleepForever()
 	}
 }
 
@@ -54,12 +55,12 @@ func TestKillStopsParentAndDescendant(t *testing.T) {
 	require.NoError(t, err)
 	childPID, err := strconv.Atoi(strings.TrimSpace(line))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = killPID(childPID) })
-	require.True(t, alive(childPID))
+	t.Cleanup(func() { _ = ostest.Kill(childPID) })
+	require.True(t, ostest.Alive(childPID))
 
 	require.NoError(t, group.Kill())
 	_ = cmd.Wait()
 	require.NoError(t, group.Close())
 
-	require.Eventually(t, func() bool { return !alive(childPID) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(childPID) }, 10*time.Second, 10*time.Millisecond)
 }

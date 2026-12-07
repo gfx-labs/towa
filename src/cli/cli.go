@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -52,7 +51,7 @@ func OSHost() Host {
 			return errors.Join(closeStdioFile(os.Stdin), closeStdioFile(os.Stdout))
 		},
 		Environ:   os.Environ(),
-		SystemDir: defaultSystemDir(),
+		SystemDir: config.DefaultSystemDir(),
 	}
 }
 
@@ -165,7 +164,7 @@ func sources(h Host) config.Sources {
 	src := config.Sources{
 		SystemDir: h.SystemDir,
 		Environ:   h.Environ,
-		Files:     filepath.SplitList(lookup(h.Environ, config.EnvFiles)),
+		Files:     filepath.SplitList(config.Getenv(h.Environ, config.EnvFiles)),
 	}
 	// The accounts that logins made. Without an auth state directory there
 	// are none.
@@ -180,17 +179,7 @@ func sources(h Host) config.Sources {
 	}
 	// The user's config directory, by the XDG rule (with Windows APPDATA
 	// fallback). Without one that layer is empty.
-	if dir := lookup(h.Environ, "XDG_CONFIG_HOME"); dir != "" {
-		src.UserDir = filepath.Join(dir, "towa")
-	} else if home := lookup(h.Environ, "HOME"); home != "" {
-		src.UserDir = filepath.Join(home, ".config", "towa")
-	} else if runtime.GOOS == "windows" {
-		if dir := lookup(h.Environ, "APPDATA"); dir != "" {
-			src.UserDir = filepath.Join(dir, "towa")
-		} else if prof := lookup(h.Environ, "USERPROFILE"); prof != "" {
-			src.UserDir = filepath.Join(prof, ".config", "towa")
-		}
-	}
+	src.UserDir = config.UserConfigDir(h.Environ)
 	return src
 }
 
@@ -324,21 +313,6 @@ func (configCmd) Run(loaded *config.Loaded, h Host) error {
 		}
 	}
 	return w.Flush()
-}
-
-// lookup returns the value of name in environ, or "" when it is not set.
-func lookup(environ []string, name string) string {
-	value := ""
-	for _, kv := range environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if k == name || (runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
-			value = v
-		}
-	}
-	return value
 }
 
 // buildVersion is set by the linker in a build that has no module version

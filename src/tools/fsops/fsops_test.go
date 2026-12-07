@@ -7,7 +7,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -15,6 +14,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 )
 
@@ -57,12 +57,7 @@ func session(t *testing.T) (roots fsops.Roots, outside string) {
 
 func symlinkOrSkip(t *testing.T, oldname, newname string) {
 	t.Helper()
-	if err := os.Symlink(oldname, newname); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("symlinks unavailable on Windows: %v", err)
-		}
-		require.NoError(t, err)
-	}
+	ostest.Symlink(t, oldname, newname)
 }
 
 // By default nothing is confined: a path outside the session directories is
@@ -237,9 +232,7 @@ func TestWriteCreatesAndReplacesAndReportsTheChange(t *testing.T) {
 	require.Equal(t, "#!/bin/sh\n", *change.Diff().Diff.OldText)
 	info, err := os.Stat(script)
 	require.NoError(t, err)
-	if runtime.GOOS != "windows" {
-		require.Equal(t, os.FileMode(0o750), info.Mode().Perm())
-	}
+	ostest.RequirePerm(t, info, 0o750)
 	got, err := os.ReadFile(script)
 	require.NoError(t, err)
 	require.Equal(t, "#!/bin/sh\necho hi\n", string(got))
