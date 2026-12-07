@@ -260,3 +260,53 @@ func TestOutputLimitsAndTruncate(t *testing.T) {
 	require.ErrorAs(t, err, &bad)
 	require.Equal(t, shell.KindGrace, bad.Kind)
 }
+
+func TestGitBashExecutionAndProcessTree(t *testing.T) {
+	gitBash := shell.GitBashProgram("")
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		require.NotEmpty(t, gitBash, "Git Bash should be detected on GitHub Actions windows-latest")
+	}
+	if gitBash == "" {
+		t.Skip("Git Bash is not installed")
+	}
+
+	cfg, s := toolsConfig(t), &stream{}
+	e := env(t, s)
+	sub := filepath.Join(e.Cwd, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "b.txt"), []byte("b"), 0o600))
+
+	res, err := shell.Run(context.Background(), e, cfg, shell.Input{
+		Program: gitBash,
+		Dir:     "sub",
+		Login:   true,
+		Command: "printf '%s:' *.txt",
+	})
+	require.NoError(t, err)
+	require.Equal(t, shell.EndExited, res.End)
+	require.Zero(t, res.ExitCode, "output: %s", res.Output)
+	require.Equal(t, "a.txt:b.txt:", res.Output)
+
+	s2 := &stream{}
+	e.Progress = s2.progress
+	res = cancelWhen(t, cfg, e, shell.Input{
+		Program:     gitBash,
+		Command:     `sleep 300 & p=$!; while [ ! -r "/proc/$p/winpid" ]; do sleep 0.01; done; cat "/proc/$p/winpid"; echo ""; wait`,
+		CancelGrace: time.Second,
+	}, func() bool {
+		text := s2.String()
+		if !strings.Contains(text, "\n") {
+			return false
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(text))
+		return err == nil && pid > 0 && ostest.Alive(pid)
+	})
+	child, err := strconv.Atoi(strings.TrimSpace(res.Output))
+	require.NoError(t, err, "output: %q", res.Output)
+	t.Cleanup(func() { _ = ostest.Kill(child) })
+	require.Equal(t, shell.EndCancelled, res.End)
+	require.True(t, res.Started)
+	require.False(t, res.PipeHeld)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, 10*time.Second, 10*time.Millisecond)
+}

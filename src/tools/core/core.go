@@ -1,8 +1,10 @@
 // Package core is the tool set every model gets: read, write, edit,
-// apply_patch, bash, bash_output, bash_stop and todo. Each tool's name, description and schema are
-// in specs/, and each runs one capability from a sibling package. There is
-// no tool for finding files or searching them: the model runs rg, find and
-// ls through bash.
+// apply_patch, bash, bash_output, bash_stop and todo on Unix; on Windows,
+// powershell, powershell_output, powershell_stop, and bash, bash_output,
+// bash_stop when Git Bash is installed. Each tool's name, description and
+// schema are in specs/, and each runs one capability from a sibling package.
+// There is no tool for finding files or searching them: the model runs rg,
+// find and ls through the shell tool.
 package core
 
 import (
@@ -13,6 +15,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +43,11 @@ type Deps struct {
 //go:embed specs/*.json
 var specs embed.FS
 
+type toolBuilder struct {
+	name string
+	tool func(provider.Tool) tools.Tool
+}
+
 // Tools returns the core tools, in the order the model is told about them.
 func Tools(env tools.Env, cfg config.Tools, deps Deps) ([]tools.Tool, error) {
 	if !filepath.IsAbs(env.Cwd) {
@@ -51,19 +59,18 @@ func Tools(env tools.Env, cfg config.Tools, deps Deps) ([]tools.Tool, error) {
 	if deps.Jobs == nil {
 		return nil, fmt.Errorf("core: session job set is required")
 	}
-	build := []struct {
-		name string
-		tool func(provider.Tool) tools.Tool
-	}{
-		{"read", func(spec provider.Tool) tools.Tool { return readTool(spec, env, cfg, deps.Reads) }},
-		{"write", func(spec provider.Tool) tools.Tool { return writeTool(spec, env, cfg, deps.Reads) }},
-		{"edit", func(spec provider.Tool) tools.Tool { return editTool(spec, env, cfg, deps.Reads) }},
-		{"apply_patch", func(spec provider.Tool) tools.Tool { return patchTool(spec, env, cfg, deps.Reads) }},
-		{shellToolName, func(spec provider.Tool) tools.Tool { return bashTool(spec, cfg, deps.Jobs) }},
-		{shellOutputToolName, func(spec provider.Tool) tools.Tool { return jobOutputTool(spec, cfg, deps.Jobs) }},
-		{shellStopToolName, func(spec provider.Tool) tools.Tool { return jobStopTool(spec, deps.Jobs) }},
-		{"todo", func(spec provider.Tool) tools.Tool { return planTool(spec, deps) }},
-	}
+	build := slices.Concat(
+		[]toolBuilder{
+			{"read", func(spec provider.Tool) tools.Tool { return readTool(spec, env, cfg, deps.Reads) }},
+			{"write", func(spec provider.Tool) tools.Tool { return writeTool(spec, env, cfg, deps.Reads) }},
+			{"edit", func(spec provider.Tool) tools.Tool { return editTool(spec, env, cfg, deps.Reads) }},
+			{"apply_patch", func(spec provider.Tool) tools.Tool { return patchTool(spec, env, cfg, deps.Reads) }},
+		},
+		shellBuilders(cfg, deps.Jobs),
+		[]toolBuilder{
+			{"todo", func(spec provider.Tool) tools.Tool { return planTool(spec, deps) }},
+		},
+	)
 	var result []tools.Tool
 	for _, b := range build {
 		if b.name == "todo" && (deps.ShowPlan == nil || !cfg.Todo.Enabled) {

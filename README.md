@@ -25,7 +25,7 @@ nix run github:gfx-labs/towa -- --help   # without installing
 
 or in a flake: `inputs.towa.url = "github:gfx-labs/towa";`, then `towa.packages.${system}.default`.
 
-the package is one static binary for x86_64-linux, aarch64-linux and aarch64-darwin (Windows is built separately via Go or releases). it brings no tools with it: on linux and macos the model runs `bash`, `rg` and `find` from the `PATH` towa is started with; on windows it runs `powershell` (`pwsh`, falling back to `powershell.exe`).
+the package is one static binary for x86_64-linux, aarch64-linux and aarch64-darwin (Windows is built separately via Go or releases). it brings no tools with it: on linux and macos the model runs `bash`, `rg` and `find` from the `PATH` towa is started with; on windows it runs `powershell` (`pwsh`, falling back to `powershell.exe`) and also exposes `bash` when Git Bash (Git for Windows) is installed.
 
 with go 1.27.3: `go install github.com/gfx-labs/towa/cmd/towa@latest`.
 

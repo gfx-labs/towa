@@ -92,7 +92,7 @@ type bashArgs struct {
 // SIGTERM before it is killed. Claude Code 2.1.280 uses the same 1500 ms.
 const stopGrace = 1500 * time.Millisecond
 
-func bashTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set) tools.Tool {
+func bashTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set, program string) tools.Tool {
 	return tools.Tool{
 		Spec: spec, Effect: tools.Executes,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
@@ -114,7 +114,7 @@ func bashTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set) tools.Tool
 			if err := json.Unmarshal(call.Input, &args, json.RejectUnknownMembers(true)); err != nil {
 				return tools.TextResult(transcript.OutcomeFailed, fmt.Sprintf("Invalid %s input: %s", spec.Name, err)), nil
 			}
-			in := shell.Input{Command: args.Command, CancelGrace: stopGrace, TimeoutGrace: stopGrace}
+			in := shell.Input{Command: args.Command, Program: program, CancelGrace: stopGrace, TimeoutGrace: stopGrace}
 			if args.Timeout != nil {
 				timeout, refusal := millis(*args.Timeout, cfg)
 				if refusal != "" {

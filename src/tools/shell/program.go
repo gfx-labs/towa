@@ -25,7 +25,7 @@ func resolveProgram(configured, override string) string {
 		program = configured
 	}
 	if program != "" {
-		return program
+		return normalizeProgram(program)
 	}
 	return defaultProgram()
 }
@@ -81,7 +81,9 @@ func prepareCommand(program string, in Input) (*exec.Cmd, func(), error) {
 		if in.Login {
 			args = append([]string{"-l"}, args...)
 		}
-		return exec.Command(program, args...), noop, nil //nolint:gosec // configured or requested shell
+		cmd := exec.Command(program, args...) //nolint:gosec // configured or requested shell
+		preparePosixCommand(cmd, in)
+		return cmd, noop, nil
 	}
 
 	script := powershellScript(in.Command)
