@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/gfx-labs/towa/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Features
+
+* **session:** configurable fork prompt and read-only forks ([#27](https://github.com/gfx-labs/towa/issues/27)) ([bf34355](https://github.com/gfx-labs/towa/commit/bf3435505aae64ee909098c056ad6d65e19cd4dc))
+
 ## [0.9.0](https://github.com/gfx-labs/towa/compare/v0.8.0...v0.9.0) (2026-11-18)
 
 
