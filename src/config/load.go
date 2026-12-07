@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -221,10 +222,14 @@ func (l *layers) load(ctx *kong.Context) error {
 	// The last assignment of a name wins, as it does for a process.
 	for _, kv := range l.src.Environ {
 		name, value, ok := strings.Cut(kv, "=")
-		if !ok || name == EnvFiles || !strings.HasPrefix(name, prefix) {
+		if !ok || sameEnvName(name, EnvFiles) {
 			continue
 		}
-		key := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(name, prefix), "__", "."))
+		suffix, has := cutEnvPrefix(name, prefix)
+		if !has {
+			continue
+		}
+		key := strings.ToLower(strings.ReplaceAll(suffix, "__", "."))
 		if _, known := l.keys[key]; !known {
 			return fmt.Errorf("config: environment variable %s sets %s, which is not a config key", name, key)
 		}
@@ -232,6 +237,20 @@ func (l *layers) load(ctx *kong.Context) error {
 	}
 	ctx.AddResolver(l)
 	return nil
+}
+
+func sameEnvName(a, b string) bool {
+	return a == b || (runtime.GOOS == "windows" && strings.EqualFold(a, b))
+}
+
+func cutEnvPrefix(name, prefix string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+			return name[len(prefix):], true
+		}
+		return "", false
+	}
+	return strings.CutPrefix(name, prefix)
 }
 
 // check reports a name under prefix in a file's values that is not a key or

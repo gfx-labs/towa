@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -56,8 +55,9 @@ func TestMain(m *testing.M) {
 				Description: "Start a child in its own session that holds the server's stdout or stderr, and report its process id.",
 			}, func(_ context.Context, _ *sdk.CallToolRequest, in detachInput) (*sdk.CallToolResult, pidsOutput, error) {
 				// A signal to the server's group does not reach the child.
-				child := exec.Command("sleep", "600")
-				child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+				child := exec.Command(os.Args[0])
+				child.Env = append(os.Environ(), serverModeEnv+"="+modeMute)
+				child.SysProcAttr = detachSysProcAttr()
 				if in.Stream == "stdout" {
 					child.Stdout = os.Stdout
 				} else {

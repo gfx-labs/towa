@@ -62,13 +62,15 @@ type ToolsFiles struct {
 
 // ToolsShell configures the shell tool.
 type ToolsShell struct {
-	// Program runs a command given as text: `program -c command`. No
-	// upstream source for a fixed program. Codex runs the user's own shell
-	// and falls back to bash, then zsh, then /bin/sh on Linux
-	// (codex-rs/shell-command/src/shell_detect.rs:363). Claude Code takes
-	// CLAUDE_CODE_SHELL, then SHELL when it is bash or zsh, then looks for
-	// both (chunk-1xqpf2j8.js:675, "Using shell override").
-	Program string `name:"program" default:"bash" validate:"required" help:"Program that runs a command given as text, as program -c command."`
+	// Program runs a command given as text: `program -c command` (or a
+	// PowerShell invocation when the executable is pwsh or powershell).
+	// Empty uses the platform default: bash on Linux and macOS, pwsh or
+	// powershell.exe on Windows. No upstream source for a fixed program.
+	// Codex runs the user's own shell and falls back to bash, then zsh, then
+	// /bin/sh on Linux (codex-rs/shell-command/src/shell_detect.rs:363). Claude
+	// Code takes CLAUDE_CODE_SHELL, then SHELL when it is bash or zsh, then
+	// looks for both (chunk-1xqpf2j8.js:675, "Using shell override").
+	Program string `name:"program" help:"Program that runs a command given as text; empty uses bash on Unix or PowerShell on Windows."`
 	// Timeout applies to a call that names none. MaxTimeout is the longest
 	// timeout a call may ask for. Claude Code: 120000 and 600000 ms
 	// (chunk-dk0eh9zy.js:14, "BASH_DEFAULT_TIMEOUT_MS"). Codex's default is

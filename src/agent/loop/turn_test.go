@@ -83,7 +83,7 @@ func TestPromptDenyNeverResolvesOrStoresTheTurn(t *testing.T) {
 		},
 		Store: st, System: func(context.Context, loop.Turn) ([]provider.SystemBlock, error) { return nil, nil },
 		Now: time.Now, Logger: slog.New(slog.DiscardHandler),
-		Hooks: hooks.New([]config.Hook{{Event: config.HookPrompt, Command: []string{"/bin/sh", "-c", `cat >/dev/null; printf '%s' '{"decision":"deny","reason":"not allowed"}'`}, Timeout: time.Second}}),
+		Hooks: hooks.New([]config.Hook{{Event: config.HookPrompt, Command: loopHookCmd(`{"decision":"deny","reason":"not allowed"}`), Timeout: 10 * time.Second}}),
 	})
 	require.NoError(t, err)
 	id := uuid.NewV7()
@@ -102,7 +102,7 @@ func TestAStopHookCannotKeepATurnGoingForever(t *testing.T) {
 	f := looptest.Replay(t, looptest.ReadTurn)
 	opts := f.Options
 	opts.Limits.MaxStopDenials = 0
-	opts.Hooks = hooks.New([]config.Hook{{Event: config.HookStop, Command: []string{"/bin/sh", "-c", `cat >/dev/null; printf '%s' '{"decision":"deny","reason":"continue"}'`}, Timeout: time.Second}})
+	opts.Hooks = hooks.New([]config.Hook{{Event: config.HookStop, Command: loopHookCmd(`{"decision":"deny","reason":"continue"}`), Timeout: 10 * time.Second}})
 	l, err := loop.New(opts)
 	require.NoError(t, err)
 	var c client

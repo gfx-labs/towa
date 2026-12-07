@@ -46,14 +46,14 @@ func TestRuntimeMapperReplaysForkedSourceHistory(t *testing.T) {
 			require.NoError(t, st.Append(t.Context(), sourceID, []transcript.Entry{
 				transcript.NewEntry(uuid.Nil(), time.Now(), transcript.Item{Usage: &transcript.Usage{Model: "session-model", InputTokens: 7, OutputTokens: 3}}),
 			}))
-			w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":"/work","mcpServers":[]}`))
+			w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 			got, _ = w.Await(`2`)
 			require.Nil(t, got[`2`].Error)
 			var fork acp.UnstableForkSessionResponse
 			require.NoError(t, json.Unmarshal(got[`2`].Result, &fork))
 			id := string(fork.SessionId)
 			commandNotification(t, w, id)
-			w.Send(loadRequest(`3`, id, "/work"))
+			w.Send(loadRequest(`3`, id, workDir))
 			got, history := w.Await(`3`)
 			require.Nil(t, got[`3`].Error)
 			var text string

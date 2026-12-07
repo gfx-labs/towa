@@ -3,6 +3,7 @@ package loop_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,7 +33,7 @@ func TestUpdatesForAToolCallAndItsResult(t *testing.T) {
 	b := newBench(t)
 	m := loop.Mapper{Tools: b.set()}
 	path := b.path("notes.txt")
-	input := jsontext.Value(`{"path":"` + path + `"}`)
+	input := jsontext.Value(`{"path":` + strconv.Quote(path) + `}`)
 
 	updates, err := m.Updates(transcript.Item{ToolCall: &transcript.ToolCall{ID: "c1", Name: "read", Input: input}}, &loop.Cost{})
 	require.NoError(t, err)

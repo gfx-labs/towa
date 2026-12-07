@@ -40,7 +40,7 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	w.Send(prompt(`1`, source, "source"))
 	_, sent := w.Await(`1`)
 	live, _ := shown(t, sent)
-	w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":"/fork","mcpServers":[]}`))
+	w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":`+strconv.Quote(absTestPath("fork"))+`,"mcpServers":[]}`))
 	got, _ := w.Await(`2`)
 	require.Nil(t, got[`2`].Error)
 	var fork acp.UnstableForkSessionResponse
@@ -78,7 +78,7 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	got, _ = other.Await(`6`, `7`)
 	require.Nil(t, got[`6`].Error)
 	require.JSONEq(t, `{"status":"saved"}`, string(got[`7`].Result))
-	other.Send(loadRequest(`8`, id, "/fork"))
+	other.Send(loadRequest(`8`, id, absTestPath("fork")))
 	got, sent = other.Await(`8`)
 	require.Nil(t, got[`8`].Error)
 	replayed, _ := shown(t, sent)

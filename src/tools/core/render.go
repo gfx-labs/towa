@@ -37,7 +37,7 @@ func readResult(read fsops.ReadResult) tools.Result {
 }
 
 func bashResult(run shell.Result) tools.Result {
-	output := truncateBash(run.Output)
+	output := truncateBash(strings.ReplaceAll(run.Output, "\r\n", "\n"))
 	if run.DroppedBytes > 0 {
 		// The capability keeps a tail too, but only the start is shown. Say
 		// so when the configured byte limit came first.

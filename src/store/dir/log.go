@@ -169,17 +169,17 @@ func (s *Store) Append(ctx context.Context, id uuid.UUID, entries []transcript.E
 	if err != nil {
 		return err
 	}
-	f, format, err := s.openLog(id, os.O_RDWR, filelock.Exclusive)
+	h, err := s.openLog(id, os.O_RDWR, filelock.Exclusive)
 	if err != nil {
 		return err
 	}
 	if len(entries) == 0 {
-		return f.Close()
+		return h.Close()
 	}
-	if err := s.append(f, format, lines.B, len(entries), compaction); err != nil {
-		return errors.Join(err, f.Close())
+	if err := s.append(h.file, h.format, lines.B, len(entries), compaction); err != nil {
+		return errors.Join(err, h.Close())
 	}
-	return f.Close()
+	return h.Close()
 }
 
 func (s *Store) append(f *os.File, format logFormat, lines []byte, count int, compaction bool) error {
@@ -228,26 +228,26 @@ type view struct {
 
 // snapshot reads a session's Meta and where its log ends, under the lock.
 func (s *Store) snapshot(id uuid.UUID) (view, error) {
-	f, format, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
+	h, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
 	if err != nil {
 		return view{}, err
 	}
-	defer f.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
-	v := view{path: f.Name(), format: format}
+	defer h.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
+	v := view{path: h.file.Name(), format: h.format}
 	if v.meta, err = s.readMeta(id); err != nil {
 		return view{}, err
 	}
-	info, err := f.Stat()
+	info, err := h.file.Stat()
 	if err != nil {
 		return view{}, err
 	}
 	v.size = info.Size()
-	if v.end, err = format.end(f, v.size); err != nil {
+	if v.end, err = h.format.end(h.file, v.size); err != nil {
 		return view{}, err
 	}
 	// Append does not rewrite meta.json, which would cost three more fsyncs
 	// a turn: the session was updated when its last entry was made.
-	line, err := format.lastLine(f, v.end)
+	line, err := h.format.lastLine(h.file, v.end)
 	if err != nil {
 		return view{}, err
 	}
@@ -268,7 +268,7 @@ func (s *Store) snapshot(id uuid.UUID) (view, error) {
 // entry, so the caller has both the entries and the fault.
 func (v view) read(ctx context.Context, entries func(f *os.File) iter.Seq2[transcript.Entry, error]) iter.Seq2[transcript.Entry, error] {
 	return func(yield func(transcript.Entry, error) bool) {
-		f, err := os.Open(v.path)
+		f, err := openRead(filepath.Dir(v.path), filepath.Base(v.path))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				err = fmt.Errorf("%w: %s", store.ErrNotFound, v.meta.ID)
@@ -366,12 +366,12 @@ func (s *Store) Repair(ctx context.Context, id uuid.UUID) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	f, format, err := s.openLog(id, os.O_RDWR, filelock.Exclusive)
+	h, err := s.openLog(id, os.O_RDWR, filelock.Exclusive)
 	if err != nil {
 		return 0, err
 	}
-	n, err := s.repair(f, format, s.SessionDir(id))
-	return n, errors.Join(err, f.Close())
+	n, err := s.repair(h.file, h.format, s.SessionDir(id))
+	return n, errors.Join(err, h.Close())
 }
 
 func (s *Store) repair(f *os.File, format logFormat, dir string) (int64, error) {

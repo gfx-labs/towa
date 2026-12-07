@@ -32,7 +32,7 @@ func TestCommandsFollowSessionResponseWithoutAnotherRequest(t *testing.T) {
 	id := string(created.SessionId)
 	commandNotification(t, w, id)
 	for _, method := range []string{"session/load", "session/resume", "session/fork"} {
-		w.Send(request(`1`, method, `{"sessionId":"`+id+`","cwd":"/work","mcpServers":[]}`))
+		w.Send(request(`1`, method, `{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 		got, before = w.Await(`1`)
 		require.Nil(t, got[`1`].Error)
 		for _, message := range before {

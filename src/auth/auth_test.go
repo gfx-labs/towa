@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,9 +33,14 @@ import (
 const (
 	envChildDir = "TOWA_AUTH_TEST_DIR"
 	envChildURL = "TOWA_AUTH_TEST_TOKEN_URL"
+	authCmdFlag = "--towa-auth-cmd"
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == authCmdFlag {
+		runKeyCommandHelper(os.Args[2], os.Args[3:])
+		return
+	}
 	if dir := os.Getenv(envChildDir); dir != "" {
 		src, err := auth.NewSource(context.Background(), sourceOptions(dir, os.Getenv(envChildURL), true))
 		if err == nil {
@@ -48,6 +54,27 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+func runKeyCommandHelper(mode string, args []string) {
+	switch mode {
+	case "append-env":
+		f, err := os.OpenFile(args[0], os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		_, _ = f.WriteString("run\n")
+		_ = f.Close()
+		fmt.Println(os.Getenv("KEY_FOR_TEST"))
+	case "fail":
+		fmt.Println("sk-printed")
+		fmt.Fprintln(os.Stderr, "locked")
+		os.Exit(3)
+	case "empty":
+	case "sleep":
+		select {}
+	}
 }
 
 func sourceOptions(dir, tokenURL string, jsonRequests bool) auth.Options {
@@ -248,16 +275,20 @@ func TestProcessesShareOneRefresh(t *testing.T) {
 
 	// What is left on disk: the one file of logins and the lock files,
 	// readable by the owner only, and no temporary file.
-	info, err := os.Stat(dir)
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	}
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	names := []string{}
 	for _, entry := range entries {
-		info, err := entry.Info()
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), entry.Name())
+		if runtime.GOOS != "windows" {
+			info, err := entry.Info()
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), entry.Name())
+		}
 		names = append(names, entry.Name())
 	}
 	require.Equal(t, []string{"account.work.lock", "auth.json", "auth.json.lock"}, names)
@@ -370,16 +401,20 @@ func TestMCPTokenStorage(t *testing.T) {
 	require.Error(t, store.SaveMCP("", auth.MCPTokens{}))
 
 	// Every file is in the one directory, whatever the name held.
-	info, err := os.Stat(filepath.Join(dir, "mcp"))
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(dir, "mcp"))
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	}
 	entries, err := os.ReadDir(filepath.Join(dir, "mcp"))
 	require.NoError(t, err)
 	require.Len(t, entries, len(names))
-	for _, entry := range entries {
-		info, err := entry.Info()
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		for _, entry := range entries {
+			info, err := entry.Info()
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		}
 	}
 	top, err := os.ReadDir(dir)
 	require.NoError(t, err)
@@ -456,6 +491,11 @@ func TestAnAPIKeyFromACommand(t *testing.T) {
 	opts := sourceOptions(t.TempDir(), "http://127.0.0.1:1/unused", true)
 	opts.KeyCommandTimeout = time.Minute
 	opts.Environ = []string{"PATH=" + os.Getenv("PATH"), "KEY_FOR_TEST=sk-from-command"}
+	for _, k := range []string{"SYSTEMROOT", "WINDIR"} {
+		if v := os.Getenv(k); v != "" {
+			opts.Environ = append(opts.Environ, k+"="+v)
+		}
+	}
 	account := func(command ...string) []config.Account {
 		return []config.Account{{ID: "cmd", Provider: "openrouter", Kind: config.AccountAPIKey, APIKeyCommand: command}}
 	}
@@ -463,7 +503,7 @@ func TestAnAPIKeyFromACommand(t *testing.T) {
 	// The command runs once, when the source is built, with the given
 	// environment. The line end it prints is not part of the key.
 	count := filepath.Join(t.TempDir(), "runs")
-	opts.Accounts = account("sh", "-c", `echo run >> "$0"; echo "$KEY_FOR_TEST"`, count)
+	opts.Accounts = account(os.Args[0], authCmdFlag, "append-env", count)
 	src, err := auth.NewSource(t.Context(), opts)
 	require.NoError(t, err)
 	for range 2 {
@@ -479,16 +519,16 @@ func TestAnAPIKeyFromACommand(t *testing.T) {
 
 	// A command that fails stops the start. The error has what the command
 	// said and not its arguments or what it printed.
-	opts.Accounts = account("sh", "-c", "echo sk-printed; echo locked >&2; exit 3", "sk-argument")
+	opts.Accounts = account(os.Args[0], authCmdFlag, "fail", "sk-argument")
 	_, err = auth.NewSource(t.Context(), opts)
-	require.ErrorContains(t, err, `account "cmd": api_key_command sh: exit status 3: locked`)
+	require.ErrorContains(t, err, fmt.Sprintf("account %q: api_key_command %s: exit status 3: locked", "cmd", os.Args[0]))
 	require.NotContains(t, err.Error(), "sk-")
 
-	opts.Accounts = account("true")
+	opts.Accounts = account(os.Args[0], authCmdFlag, "empty")
 	_, err = auth.NewSource(t.Context(), opts)
 	require.ErrorIs(t, err, auth.ErrNoKey)
 
-	opts.Accounts = account("sleep", "30")
+	opts.Accounts = account(os.Args[0], authCmdFlag, "sleep")
 	opts.KeyCommandTimeout = 50 * time.Millisecond
 	_, err = auth.NewSource(t.Context(), opts)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -510,10 +550,12 @@ func TestStoreRefusesAFileOthersCanRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "r", kept.RefreshToken)
 
-	require.NoError(t, os.Chmod(filepath.Join(dir, "auth.json"), 0o644))
-	_, err = store.Load("work")
-	require.Error(t, err)
-	require.NotErrorIs(t, err, auth.ErrNotLoggedIn)
+	if runtime.GOOS != "windows" {
+		require.NoError(t, os.Chmod(filepath.Join(dir, "auth.json"), 0o644))
+		_, err = store.Load("work")
+		require.Error(t, err)
+		require.NotErrorIs(t, err, auth.ErrNotLoggedIn)
+	}
 
 	require.Error(t, store.Save("../escape", expired("r")))
 }

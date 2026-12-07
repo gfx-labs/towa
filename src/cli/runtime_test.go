@@ -393,7 +393,7 @@ func TestAFallbackSendsTheNextEntrysEffort(t *testing.T) {
 func TestPromptIsBuiltAgainOnlyWhenItsInputsChange(t *testing.T) {
 	t.Parallel()
 	var cache promptCache
-	prompt := agentctx.Prompt{Instructions: "be brief", Rules: []string{"read before editing"}, WorkDir: "/work", AdditionalDirs: []string{"/other"}}
+	prompt := agentctx.Prompt{Instructions: "be brief", Rules: []string{"read before editing"}, WorkDir: t.TempDir(), AdditionalDirs: []string{t.TempDir()}}
 	text := func(blocks []provider.SystemBlock) string {
 		var b strings.Builder
 		for _, block := range blocks {

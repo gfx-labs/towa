@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -88,7 +89,9 @@ mcp:
 	require.Contains(t, out, "tracker: logged in")
 	info, err := os.Stat(file)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 	first, err := store.LoadMCP("tracker")
 	require.NoError(t, err)
 	require.Equal(t, protected.URL, first.ServerURL)

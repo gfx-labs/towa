@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 	"unique"
@@ -359,7 +360,7 @@ func dirsFromRepoRoot(workDir string) ([]string, error) {
 
 // resolvePath turns a configured path into an absolute one.
 func resolvePath(path, workDir, homeDir string) (string, error) {
-	if path == "~" || strings.HasPrefix(path, "~/") {
+	if path == "~" || strings.HasPrefix(path, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(path, `~\`)) {
 		if homeDir == "" {
 			return "", fmt.Errorf("%q needs a home directory and none is known", path)
 		}

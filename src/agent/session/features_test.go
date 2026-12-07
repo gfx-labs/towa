@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strconv"
 	"testing"
 	"testing/synctest"
 
@@ -38,7 +39,7 @@ func createWithCommands(t *testing.T, w *acptest.Wire, clientCapabilities, extra
 	t.Helper()
 	w.Send(
 		request(`"init"`, "initialize", `{"protocolVersion":1,"clientCapabilities":`+clientCapabilities+`}`),
-		request(`"new"`, "session/new", `{"cwd":"/work","mcpServers":[]`+extra+`}`),
+		request(`"new"`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[]`+extra+`}`),
 	)
 	got, _ := w.Await(`"init"`, `"new"`)
 	require.Nil(t, got[`"new"`].Error)
@@ -317,7 +318,7 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		require.NotNil(t, capabilities.SessionCapabilities.SystemPrompt)
 		require.True(t, capabilities.McpCapabilities.Http)
 
-		w.Send(request(`"new"`, "session/new", `{"cwd":"/work","additionalDirectories":["/lib"],`+
+		w.Send(request(`"new"`, "session/new", `{"cwd":`+workDirJSON+`,"additionalDirectories":[`+strconv.Quote(absTestPath("lib"))+`],`+
 			`"systemPrompt":{"mode":"append","content":[{"type":"text","text":"be brief"}]},`+
 			`"mcpServers":[{"type":"http","name":"docs","url":"https://mcp.example/","headers":[]}],`+
 			`"_meta":{"towa":{"cwd_suffix":"/sub","context_files":["notes.md"],"skills_dirs":["~/skills"]},"traceparent":"00-x"}}`))
@@ -329,26 +330,26 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		w.Send(prompt(`1`, string(created.SessionId), "go"))
 		w.Await(`1`)
 		turn := <-turns
-		require.Equal(t, []string{"/lib"}, turn.Dirs)
+		require.Equal(t, []string{absTestPath("lib")}, turn.Dirs)
 		require.Equal(t, acp.SystemPromptModeAppend, turn.SystemPrompt.Mode)
 		require.Equal(t, "be brief", turn.SystemPrompt.Content[0].Text.Text)
 		require.Len(t, turn.McpServers, 1)
 		require.Equal(t, "docs", turn.McpServers[0].Http.Name)
-		require.Equal(t, "/work/sub", turn.Cwd)
+		require.Equal(t, absTestPath("work", "sub"), turn.Cwd)
 		require.Equal(t, []string{"notes.md"}, turn.ContextFiles)
 		require.Equal(t, []string{"~/skills"}, turn.SkillsDirs)
 
 		// What the wiring did not turn on, or cannot be applied, is refused.
 		refused := map[string]string{
-			`2`:  `{"cwd":"/work","mcpServers":[],"additionalDirectories":["lib"]}`,
-			`3`:  `{"cwd":"/work","mcpServers":[],"systemPrompt":{"mode":"replace","content":[{"type":"text","text":"x"}]}}`,
-			`4`:  `{"cwd":"/work","mcpServers":[],"systemPrompt":{"mode":"append","content":[]}}`,
-			`5`:  `{"cwd":"/work","mcpServers":[],"systemPrompt":{"mode":"append","content":[{"type":"image","data":"","mimeType":"image/png"}]}}`,
-			`6`:  `{"cwd":"/work","mcpServers":[{"type":"sse","name":"docs","url":"https://mcp.example/","headers":[]}]}`,
-			`7`:  `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"model":"opus"}}}`,
-			`8`:  `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"mode":"yolo"}}}`,
-			`9`:  `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"cwd_suffix":7}}}`,
-			`10`: `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"context_files":[""]}}}`,
+			`2`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"additionalDirectories":["lib"]}`,
+			`3`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"systemPrompt":{"mode":"replace","content":[{"type":"text","text":"x"}]}}`,
+			`4`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"systemPrompt":{"mode":"append","content":[]}}`,
+			`5`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"systemPrompt":{"mode":"append","content":[{"type":"image","data":"","mimeType":"image/png"}]}}`,
+			`6`:  `{"cwd":` + workDirJSON + `,"mcpServers":[{"type":"sse","name":"docs","url":"https://mcp.example/","headers":[]}]}`,
+			`7`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"_meta":{"towa":{"model":"opus"}}}`,
+			`8`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"_meta":{"towa":{"mode":"yolo"}}}`,
+			`9`:  `{"cwd":` + workDirJSON + `,"mcpServers":[],"_meta":{"towa":{"cwd_suffix":7}}}`,
+			`10`: `{"cwd":` + workDirJSON + `,"mcpServers":[],"_meta":{"towa":{"context_files":[""]}}}`,
 		}
 		for n, params := range refused {
 			w.Send(request(n, "session/new", params))
@@ -364,9 +365,9 @@ func TestUnsupportedSessionFieldsAndContentAreRefused(t *testing.T) {
 		w := serve(t, endsTurn)
 		id := start(t, w)
 		refused := map[string]string{
-			`1`: request(`1`, "session/new", `{"cwd":"/work","mcpServers":[],"additionalDirectories":["/lib"]}`),
-			`2`: request(`2`, "session/new", `{"cwd":"/work","mcpServers":[],"systemPrompt":{"mode":"append","content":[{"type":"text","text":"x"}]}}`),
-			`4`: request(`4`, "session/new", `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"skills_dirs":["/s"]}}}`),
+			`1`: request(`1`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[],"additionalDirectories":[`+strconv.Quote(absTestPath("lib"))+`]}`),
+			`2`: request(`2`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[],"systemPrompt":{"mode":"append","content":[{"type":"text","text":"x"}]}}`),
+			`4`: request(`4`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[],"_meta":{"towa":{"skills_dirs":[`+strconv.Quote(absTestPath("s"))+`]}}}`),
 			`3`: request(`3`, "session/prompt", `{"sessionId":"`+id+`","prompt":[{"type":"image","data":"","mimeType":"image/png"}]}`),
 		}
 		for n, line := range refused {
@@ -545,7 +546,7 @@ func TestStoreAndAuthMethodsAreNotFound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := serve(t, endsTurn)
 		id := start(t, w)
-		named := `{"sessionId":"` + id + `","cwd":"/work","mcpServers":[]}`
+		named := `{"sessionId":"` + id + `","cwd":` + workDirJSON + `,"mcpServers":[]}`
 		methods := map[string]string{
 			"session/load": named, "session/resume": named, "session/list": `{}`, "session/delete": named,
 			"session/fork": named, "session/archive": named, "session/unarchive": named, "logout": `{}`,

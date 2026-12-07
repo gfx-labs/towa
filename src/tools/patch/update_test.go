@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/gfx-labs/towa/src/config"
@@ -62,7 +63,12 @@ func TestMoveToSource(t *testing.T) {
 		{"dot", func(*testing.T, string) string { return "./file.txt" }},
 		{"absolute", func(_ *testing.T, dir string) string { return filepath.Join(dir, "file.txt") }},
 		{"symlink", func(t *testing.T, dir string) string {
-			require.NoError(t, os.Symlink("file.txt", filepath.Join(dir, "link.txt")))
+			if err := os.Symlink("file.txt", filepath.Join(dir, "link.txt")); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("symlinks unavailable on Windows: %v", err)
+				}
+				require.NoError(t, err)
+			}
 			return "link.txt"
 		}},
 		{"case", func(t *testing.T, dir string) string {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,16 @@ import (
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/provider"
 )
+
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable on Windows: %v", err)
+		}
+		require.NoError(t, err)
+	}
+}
 
 func write(t *testing.T, path, body string) string {
 	t.Helper()
@@ -134,7 +145,7 @@ func TestAFileReachedTwiceIsReadOnce(t *testing.T) {
 	tr := newTree(t)
 	root := write(t, filepath.Join(tr.repo, "AGENTS.md"), "root")
 	link := filepath.Join(tr.home, "rules.md")
-	require.NoError(t, os.Symlink(root, link))
+	symlinkOrSkip(t, root, link)
 
 	files, err := agentctx.LoadFiles(tr.request(config.Context{
 		DefaultAgents: true, Agents: []string{root, link},
@@ -152,7 +163,7 @@ func TestInstructionDirectoryRootMayBeASymlink(t *testing.T) {
 			write(t, filepath.Join(target, "nested", "rule.md"), "a linked rule")
 			link := filepath.Join(tr.home, ".agents", "rules")
 			require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
-			require.NoError(t, os.Symlink(target, link))
+			symlinkOrSkip(t, target, link)
 			cfg := config.Context{DefaultAgents: defaults}
 			if !defaults {
 				cfg.Agents = []string{link}
@@ -184,8 +195,8 @@ func TestAFileThatCannotBeReadIsAnErrorWithItsPath(t *testing.T) {
 		require.Equal(t, missing, pe.Path)
 	})
 	t.Run("unreadable AGENTS.md", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root can read a file with no permissions")
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("permissions cannot prevent owner read")
 		}
 		path := write(t, filepath.Join(tr.repo, "AGENTS.md"), "root")
 		require.NoError(t, os.Chmod(path, 0))
@@ -198,7 +209,7 @@ func TestAFileThatCannotBeReadIsAnErrorWithItsPath(t *testing.T) {
 	})
 	t.Run("dangling AGENTS.md symlink", func(t *testing.T) {
 		link := filepath.Join(tr.workDir, "AGENTS.md")
-		require.NoError(t, os.Symlink("gone.md", link))
+		symlinkOrSkip(t, "gone.md", link)
 		t.Cleanup(func() { require.NoError(t, os.Remove(link)) })
 		_, err := agentctx.LoadFiles(tr.request(config.Context{DefaultAgents: true}))
 		var pe *fs.PathError
@@ -250,7 +261,7 @@ func TestSkillsAreListedAndLoadedOnDemand(t *testing.T) {
 	write(t, filepath.Join(second, "deploy", "SKILL.md"), skillFile("deploy", "Another deploy", "other body"))
 	// A skill linked into place is found through the link.
 	linked := write(t, filepath.Join(tr.home, "elsewhere", "review", "SKILL.md"), skillFile("review", "Review a change", "review body"))
-	require.NoError(t, os.Symlink(filepath.Dir(linked), filepath.Join(second, "review")))
+	symlinkOrSkip(t, filepath.Dir(linked), filepath.Join(second, "review"))
 
 	// The default directory comes before the configured ones.
 	cfg := config.Context{DefaultSkills: true, SkillsDirs: []string{second}}

@@ -2,6 +2,8 @@ package convsearch_test
 
 import (
 	"encoding/json/jsontext"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +38,11 @@ func newStore(t *testing.T) store.Store {
 
 func newSession(t *testing.T, st store.Store, parent uuid.UUID, created time.Time) *session {
 	t.Helper()
-	meta := store.Meta{ID: uuid.NewV7(), ParentID: parent, Cwd: "/work/repo", Created: created, Updated: created}
+	cwd := filepath.Join("/", "work", "repo")
+	if runtime.GOOS == "windows" {
+		cwd = filepath.Join(`C:\`, "work", "repo")
+	}
+	meta := store.Meta{ID: uuid.NewV7(), ParentID: parent, Cwd: cwd, Created: created, Updated: created}
 	require.NoError(t, st.Create(t.Context(), meta))
 	return &session{t: t, st: st, id: meta.ID, now: created}
 }

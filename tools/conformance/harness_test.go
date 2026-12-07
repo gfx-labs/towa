@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -43,6 +44,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binary = filepath.Join(dir, "towa")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	// Built from the repository root: cmd/towa is in the root module,
 	// and go build refuses a package outside the module it runs in.
 	build := exec.Command("go", "build", "-o", binary, "./cmd/towa")
@@ -171,6 +175,22 @@ type agent struct {
 	stdout         io.Reader
 }
 
+// isolatedEnv returns an environment pointing config and state at dir while
+// keeping the Windows system variables required by winsock and stdio.
+func isolatedEnv(dir string) []string {
+	env := []string{
+		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
+		"XDG_STATE_HOME=" + filepath.Join(dir, "state"),
+		"HOME=" + dir,
+	}
+	for _, key := range []string{"SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATH"} {
+		if value := os.Getenv(key); value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
 // start runs the built binary with a config file of its own and no other
 // config layer, and stops it when the test ends.
 func start(t *testing.T) *agent {
@@ -182,11 +202,7 @@ func start(t *testing.T) *agent {
 
 	cmd := exec.Command(binary, "--config", configFile, "serve")
 	// No user or system config, and a state directory of the test's own.
-	cmd.Env = []string{
-		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
-		"XDG_STATE_HOME=" + filepath.Join(dir, "state"),
-		"HOME=" + dir,
-	}
+	cmd.Env = isolatedEnv(dir)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

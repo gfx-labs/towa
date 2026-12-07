@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -225,69 +226,107 @@ func TestApplyPatchChangesFilesAndKeepsWhatWasAppliedBeforeAFailure(t *testing.T
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 }
 
+func shellToolNames() (runName, outputName, stopName string) {
+	if runtime.GOOS == "windows" {
+		return "powershell", "powershell_output", "powershell_stop"
+	}
+	return "bash", "bash_output", "bash_stop"
+}
+
+func shellCmd(unix, ps string) string {
+	if runtime.GOOS == "windows" {
+		return ps
+	}
+	return unix
+}
+
 func TestBashRunsACommandAndRefusesABadTimeout(t *testing.T) {
+	shellName, _, _ := shellToolNames()
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
 	env := tools.Env{Cwd: t.TempDir()}
 	set := assemble(t, env, loaded.Config.Tools, core.Deps{Reads: new(core.ReadTracker), Jobs: jobs.NewSet()})
-	result := run(t, set, env, "bash", map[string]any{"command": "printf 'real command output'; printf saved > created.txt", "timeout": 2000.5})
+	result := run(t, set, env, shellName, map[string]any{
+		"command": shellCmd("printf 'real command output'; printf saved > created.txt", "[Console]::Out.Write('real command output'); [IO.File]::WriteAllText('created.txt', 'saved')"),
+		"timeout": 2000.5,
+	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "real command output")
 	data, err := os.ReadFile(filepath.Join(env.Cwd, "created.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "saved", string(data))
-	result = run(t, set, env, "bash", map[string]any{"command": "printf failed; exit 7"})
+	result = run(t, set, env, shellName, map[string]any{
+		"command": shellCmd("printf failed; exit 7", "[Console]::Out.Write('failed'); exit 7"),
+	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "Exit code 7")
 	for _, timeout := range []float64{-1, 0.0000001} {
-		result = run(t, set, env, "bash", map[string]any{"command": "printf forbidden > refused.txt", "timeout": timeout})
+		result = run(t, set, env, shellName, map[string]any{
+			"command": shellCmd("printf forbidden > refused.txt", "[IO.File]::WriteAllText('refused.txt', 'forbidden')"),
+			"timeout": timeout,
+		})
 		require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 		require.NoFileExists(t, filepath.Join(env.Cwd, "refused.txt"))
 	}
-	result = run(t, set, env, "bash", map[string]any{"command": "sleep 30", "timeout": 20})
+	result = run(t, set, env, shellName, map[string]any{
+		"command": shellCmd("sleep 30", "Start-Sleep -Seconds 30"),
+		"timeout": 20,
+	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "timed out")
 }
 
 func TestBackgroundCommandsWriteUnderTMPDIRAndAreWaitedForAndStopped(t *testing.T) {
+	shellName, outputName, stopName := shellToolNames()
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
 	env := tools.Env{SessionID: "s1", Cwd: t.TempDir()}
 	jobSet := jobs.NewSet()
 	set := assemble(t, env, loaded.Config.Tools, core.Deps{Reads: new(core.ReadTracker), Jobs: jobSet})
 
-	result := run(t, set, env, "bash", map[string]any{"command": "echo started; sleep 0.2; echo done; exit 3", "run_in_background": true})
+	result := run(t, set, env, shellName, map[string]any{
+		"command":           shellCmd("echo started; sleep 0.2; echo done; exit 3", "Write-Output 'started'; Start-Sleep -Milliseconds 200; Write-Output 'done'; exit 3"),
+		"run_in_background": true,
+	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
-	paths := regexp.MustCompile(`(/\S+\.out)`).FindStringSubmatch(result.Parts[0].Text)
+	paths := regexp.MustCompile(`Output is being written to: (\S+\.out)`).FindStringSubmatch(result.Parts[0].Text)
 	require.Len(t, paths, 2, result.Parts[0].Text)
 	require.True(t, strings.HasPrefix(paths[1], tmp+string(filepath.Separator)), paths[1])
 
-	result = run(t, set, env, "bash_output", map[string]any{"job_id": "bg1", "block": true})
+	result = run(t, set, env, outputName, map[string]any{"job_id": "bg1", "block": true})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "exited with code 3")
 	require.Contains(t, result.Parts[0].Text, "started\ndone")
 	data, err := os.ReadFile(paths[1])
 	require.NoError(t, err)
-	require.Equal(t, "started\ndone\n", string(data))
+	require.Equal(t, "started\ndone\n", strings.ReplaceAll(string(data), "\r\n", "\n"))
 	require.Empty(t, jobSet.Take(), "a job the model waited for is not reported again")
 
-	result = run(t, set, env, "bash", map[string]any{"command": "echo waiting; sleep 30", "run_in_background": true})
+	result = run(t, set, env, shellName, map[string]any{
+		"command":           shellCmd("echo waiting; sleep 30", "Write-Output 'waiting'; Start-Sleep -Seconds 30"),
+		"run_in_background": true,
+	})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
-	result = run(t, set, env, "bash_output", map[string]any{"job_id": "bg2"})
+	result = run(t, set, env, outputName, map[string]any{"job_id": "bg2"})
 	require.Contains(t, result.Parts[0].Text, "still running")
-	result = run(t, set, env, "bash_stop", map[string]any{"job_id": "bg2"})
+	result = run(t, set, env, stopName, map[string]any{"job_id": "bg2"})
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "was stopped")
 
-	result = run(t, set, env, "bash_output", map[string]any{"job_id": "bg9"})
+	result = run(t, set, env, outputName, map[string]any{"job_id": "bg9"})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 	require.Contains(t, result.Parts[0].Text, "bg1, bg2")
 
 	require.NoError(t, jobSet.Close())
 	require.NoDirExists(t, filepath.Dir(paths[1]))
-	result = run(t, set, env, "bash", map[string]any{"command": "true", "run_in_background": true})
+	result = run(t, set, env, shellName, map[string]any{
+		"command":           shellCmd("true", "Write-Output ok"),
+		"run_in_background": true,
+	})
 	require.Equal(t, transcript.OutcomeFailed, result.Outcome)
 }
 
@@ -321,6 +360,7 @@ func TestTitlesNameTheFileOrCommand(t *testing.T) {
 	got := title("apply_patch", map[string]any{"patch_text": patchText})
 	require.Contains(t, got, "a.go")
 	require.Contains(t, got, "b.go")
-	require.Contains(t, title("bash", map[string]any{"command": "go test ./...\necho done"}), "go test ./...")
-	require.Equal(t, "Run the tests", title("bash", map[string]any{"command": "go test ./...", "description": "Run the tests"}))
+	shellName, _, _ := shellToolNames()
+	require.Contains(t, title(shellName, map[string]any{"command": "go test ./...\necho done"}), "go test ./...")
+	require.Equal(t, "Run the tests", title(shellName, map[string]any{"command": "go test ./...", "description": "Run the tests"}))
 }

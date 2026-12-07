@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -235,7 +236,11 @@ func TestTwoClientsShareOneUnixSocket(t *testing.T) {
 
 	info, err := os.Lstat(cfg.Unix.Path)
 	require.NoError(t, err)
-	require.Equal(t, fs.ModeSocket|0o660, info.Mode())
+	if runtime.GOOS == "windows" {
+		require.Equal(t, fs.ModeSocket, info.Mode().Type())
+	} else {
+		require.Equal(t, fs.ModeSocket|0o660, info.Mode())
+	}
 
 	// Both are connected before either asks, and they ask in turn, so each
 	// connection is shown to be served while the other is open.

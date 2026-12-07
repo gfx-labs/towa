@@ -1,9 +1,9 @@
 package dir_test
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -21,7 +21,7 @@ func TestListPagesAndChildrenSurviveChangesAndDirectoryMoves(t *testing.T) {
 	now := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
 	var expected []store.Meta
 	for i := range 12 {
-		m := store.Meta{ID: uuid.NewV7(), Cwd: fmt.Sprintf("/work/%d", i%2), Created: now, Updated: now, Archived: i%3 == 0}
+		m := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", strconv.Itoa(i%2)), Created: now, Updated: now, Archived: i%3 == 0}
 		if i%2 == 0 {
 			m.ParentID = parent.meta.ID
 		}
@@ -32,7 +32,7 @@ func TestListPagesAndChildrenSurviveChangesAndDirectoryMoves(t *testing.T) {
 	// not a lookup for a session that must still exist.
 	for _, f := range []store.Filter{
 		{},
-		{Cwd: "/work/0"},
+		{Cwd: absTestPath("work", "0")},
 		{Archived: store.ArchivedOnly},
 		{Archived: store.ArchivedExclude},
 		{ParentID: parent.meta.ID},
@@ -60,7 +60,7 @@ func TestListPagesAndChildrenSurviveChangesAndDirectoryMoves(t *testing.T) {
 	// A second process/value uses the saved index. Creating and deleting
 	// invalidate it by changing the root namespace.
 	reopened := open(t, root, dir.CompressionNone)
-	added := store.Meta{ID: uuid.NewV7(), Cwd: "/work/0", ParentID: parent.meta.ID, Created: now, Updated: now}
+	added := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "0"), ParentID: parent.meta.ID, Created: now, Updated: now}
 	require.NoError(t, reopened.Create(t.Context(), added))
 	children, err = s.List(t.Context(), f)
 	require.NoError(t, err)

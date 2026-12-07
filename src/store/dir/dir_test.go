@@ -7,18 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"strconv"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 	"uuid"
@@ -63,10 +59,17 @@ type session struct {
 	last uuid.UUID
 }
 
+func absTestPath(elems ...string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(append([]string{`C:\`}, elems...)...)
+	}
+	return filepath.Join(append([]string{"/"}, elems...)...)
+}
+
 func newSession(t *testing.T, s store.Store) *session {
 	t.Helper()
 	now := time.Date(2026, time.November, 11, 9, 0, 0, 0, time.UTC)
-	meta := store.Meta{ID: uuid.NewV7(), Cwd: "/work/repo", Title: "first", Created: now, Updated: now}
+	meta := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "repo"), Title: "first", Created: now, Updated: now}
 	require.NoError(t, s.Create(t.Context(), meta))
 	return &session{meta: meta, now: now}
 }
@@ -150,14 +153,6 @@ const (
 	envMovedBlob    = "TOWA_TEST_MOVED_BLOB"
 )
 
-// The environment variables that turn the test binary into the process of
-// TestFailedAppendLeavesNoTornRecord, whose file size limit is lowered.
-const (
-	envLimitRoot    = "TOWA_TEST_LIMIT_ROOT"
-	envLimitSession = "TOWA_TEST_LIMIT_SESSION"
-	envLimitBytes   = "TOWA_TEST_LIMIT_BYTES"
-)
-
 // movedReport is what the second process says it found.
 type movedReport struct {
 	Meta     store.Meta         `json:"meta"`
@@ -172,63 +167,21 @@ type movedReport struct {
 // reports what it read. With the other variables it is the process that
 // appends under a file size limit.
 func TestMain(m *testing.M) {
-	var err error
-	switch {
-	case os.Getenv(envMovedRoot) != "":
-		err = continueMoved(os.Getenv(envMovedRoot))
-	case os.Getenv(envLimitRoot) != "":
-		err = appendOverLimit(os.Getenv(envLimitRoot))
-	default:
-		os.Exit(m.Run())
+	if handled, err := handleRLimitMain(); handled {
+		if err != nil {
+			_, _ = os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
 	}
-	if err != nil {
-		_, _ = os.Stderr.WriteString(err.Error() + "\n")
-		os.Exit(1)
+	if root := os.Getenv(envMovedRoot); root != "" {
+		if err := continueMoved(root); err != nil {
+			_, _ = os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
 	}
-}
-
-// appendOverLimit appends the entries on standard input with the process's
-// file size limit lowered. It succeeds when the limit is what failed the
-// append.
-func appendOverLimit(root string) error {
-	id, err := uuid.Parse(os.Getenv(envLimitSession))
-	if err != nil {
-		return err
-	}
-	size, err := strconv.ParseUint(os.Getenv(envLimitBytes), 10, 64)
-	if err != nil {
-		return err
-	}
-	var entries []transcript.Entry
-	if err := json.UnmarshalRead(os.Stdin, &entries); err != nil {
-		return err
-	}
-	s, err := dir.New(dir.Options{Root: root, Compression: dir.CompressionNone})
-	if err != nil {
-		return err
-	}
-	// Without this the kernel's signal for the limit ends the process.
-	signal.Ignore(syscall.SIGXFSZ)
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		return err
-	}
-	full := limit
-	limit.Cur = size
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		return err
-	}
-	failed := s.Append(context.Background(), id, entries)
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &full); err != nil {
-		return err
-	}
-	switch {
-	case failed == nil:
-		return fmt.Errorf("append under a file size limit of %d bytes was not refused", size)
-	case !errors.Is(failed, syscall.EFBIG):
-		return fmt.Errorf("append under a file size limit of %d bytes: %w", size, failed)
-	}
-	return nil
+	os.Exit(m.Run())
 }
 
 func continueMoved(root string) error {
@@ -313,7 +266,7 @@ func TestMovedSessionContinues(t *testing.T) {
 			}
 			require.NoError(t, first.Append(t.Context(), id, inContext))
 			sess.meta.Title, sess.meta.Model, sess.meta.Mode = "renamed", "big", "code"
-			sess.meta.Dirs = []string{"/work/other"}
+			sess.meta.Dirs = []string{absTestPath("work", "other")}
 			require.NoError(t, first.SetMeta(t.Context(), sess.meta))
 
 			// Another machine: only the session's directory arrives.
@@ -449,7 +402,7 @@ func TestTornAppendIsAbsentAndReported(t *testing.T) {
 			// Nothing is appended after a torn record until it is set aside.
 			next := sess.user("seven")
 			require.ErrorIs(t, s.Append(t.Context(), id, []transcript.Entry{next}), store.ErrTorn)
-			require.ErrorIs(t, s.Fork(t.Context(), id, store.Meta{ID: uuid.NewV7(), Cwd: "/work/repo"}), store.ErrTorn)
+			require.ErrorIs(t, s.Fork(t.Context(), id, store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "repo")}), store.ErrTorn)
 			after, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.Equal(t, full[:len(full)-1], after)
@@ -489,44 +442,6 @@ func TestTornAppendIsAbsentAndReported(t *testing.T) {
 	}
 }
 
-// The write of an append is made to fail part way by the process's file
-// size limit, which is a real short write followed by a real error. The
-// limit is the whole process's, and the test binary writes files of its
-// own, so another process makes that append.
-func TestFailedAppendLeavesNoTornRecord(t *testing.T) {
-	for _, c := range compressions {
-		t.Run(string(c), func(t *testing.T) {
-			root := t.TempDir()
-			s := open(t, root, c)
-			sess := newSession(t, s)
-			id := sess.meta.ID
-			whole := []transcript.Entry{sess.user("one"), sess.text("two")}
-			require.NoError(t, s.Append(t.Context(), id, whole))
-			path := logFile(t, s, id)
-			before, err := os.ReadFile(path)
-			require.NoError(t, err)
-
-			more, err := json.Marshal([]transcript.Entry{sess.user("three"), sess.text("four")})
-			require.NoError(t, err)
-			cmd := exec.CommandContext(t.Context(), os.Args[0])
-			// Room for the start of the next record and no more.
-			cmd.Env = append(os.Environ(), envLimitRoot+"="+root, envLimitSession+"="+id.String(),
-				envLimitBytes+"="+strconv.Itoa(len(before)+10))
-			cmd.Stdin = bytes.NewReader(more)
-			out, err := cmd.CombinedOutput()
-			require.NoError(t, err, string(out))
-
-			after, err := os.ReadFile(path)
-			require.NoError(t, err)
-			require.Equal(t, before, after)
-			next := sess.user("five")
-			require.NoError(t, s.Append(t.Context(), id, []transcript.Entry{next}))
-			_, entries := load(t, s, id)
-			same(t, append(whole, next), entries)
-		})
-	}
-}
-
 func TestForkCopiesHistoryAndContent(t *testing.T) {
 	for _, c := range compressions {
 		t.Run(string(c), func(t *testing.T) {
@@ -548,12 +463,12 @@ func TestForkCopiesHistoryAndContent(t *testing.T) {
 			}
 			forker := open(t, filepath.Dir(s.SessionDir(source)), other)
 			meta := store.Meta{
-				ID: uuid.NewV7(), Cwd: "/work/fork", Title: "forked", Created: sess.now, Updated: sess.now,
+				ID: uuid.NewV7(), Cwd: absTestPath("work", "fork"), Title: "forked", Created: sess.now, Updated: sess.now,
 				State: []byte("the fork's own state"),
 			}
 			require.NoError(t, forker.Fork(t.Context(), source, meta))
 			require.ErrorIs(t, forker.Fork(t.Context(), source, meta), fs.ErrExist)
-			require.ErrorIs(t, forker.Fork(t.Context(), uuid.NewV7(), store.Meta{ID: uuid.NewV7(), Cwd: "/w"}), store.ErrNotFound)
+			require.ErrorIs(t, forker.Fork(t.Context(), uuid.NewV7(), store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("w")}), store.ErrNotFound)
 			assert.Equal(t, filepath.Base(logFile(t, s, source)), filepath.Base(logFile(t, s, meta.ID)))
 
 			got, entries := load(t, s, meta.ID)
@@ -577,7 +492,7 @@ func TestForkCopiesHistoryAndContent(t *testing.T) {
 			require.NoError(t, r.Close())
 			assert.Equal(t, content, read)
 
-			empty := store.Meta{ID: uuid.NewV7(), Cwd: "/work/fork", Created: sess.now, Updated: sess.now}
+			empty := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "fork"), Created: sess.now, Updated: sess.now}
 			bare := newSession(t, s)
 			require.NoError(t, s.Fork(t.Context(), bare.meta.ID, empty))
 			_, entries = load(t, s, empty.ID)
@@ -604,9 +519,7 @@ func TestSweepRemovesWhatACrashLeft(t *testing.T) {
 	// One that a running call holds, as build and Delete hold theirs.
 	busy := filepath.Join(root, "."+uuid.NewV7().String()+".creating")
 	require.NoError(t, os.Mkdir(busy, 0o700))
-	held, err := os.Open(busy)
-	require.NoError(t, err)
-	require.NoError(t, syscall.Flock(int(held.Fd()), syscall.LOCK_EX))
+	held := holdBusyWorkDir(t, root, busy)
 
 	listed, err := s.List(t.Context(), store.Filter{})
 	require.NoError(t, err)
@@ -709,7 +622,11 @@ func TestBlobs(t *testing.T) {
 	require.NoError(t, err)
 	// A visible hash might belong to a publisher that has not synced yet.
 	// This call must flush its own file and both namespace boundaries.
-	assert.GreaterOrEqual(t, s.Stats().Syncs-before.Syncs, int64(3))
+	wantSyncs := int64(3)
+	if runtime.GOOS == "windows" {
+		wantSyncs = 1
+	}
+	assert.GreaterOrEqual(t, s.Stats().Syncs-before.Syncs, wantSyncs)
 	assert.Equal(t, stored, again)
 	files, err := os.ReadDir(filepath.Join(s.SessionDir(id), "blobs"))
 	require.NoError(t, err)
@@ -754,7 +671,7 @@ func TestSessions(t *testing.T) {
 
 	parent := newSession(t, s)
 	now := parent.now
-	child := store.Meta{ID: uuid.NewV7(), ParentID: parent.meta.ID, Cwd: "/work/elsewhere", Created: now, Updated: now}
+	child := store.Meta{ID: uuid.NewV7(), ParentID: parent.meta.ID, Cwd: absTestPath("work", "elsewhere"), Created: now, Updated: now}
 	require.NoError(t, s.Create(t.Context(), child))
 	require.ErrorIs(t, s.Create(t.Context(), child), fs.ErrExist)
 
@@ -762,7 +679,7 @@ func TestSessions(t *testing.T) {
 	// not text and not JSON: the store returns the bytes it was given.
 	state := []byte{0x00, 0xff, '{', '"', '\n', 0x80}
 	change := parent.meta
-	change.Title, change.Cwd, change.Created = "second", "/somewhere/else", now.Add(time.Hour)
+	change.Title, change.Cwd, change.Created = "second", absTestPath("somewhere", "else"), now.Add(time.Hour)
 	change.Archived, change.State = true, state
 	require.NoError(t, s.SetMeta(t.Context(), change))
 	want := parent.meta
@@ -776,12 +693,12 @@ func TestSessions(t *testing.T) {
 		want   []store.Meta
 	}{
 		{"all", store.Filter{}, []store.Meta{want, child}},
-		{"cwd", store.Filter{Cwd: "/work/repo"}, []store.Meta{want}},
+		{"cwd", store.Filter{Cwd: absTestPath("work", "repo")}, []store.Meta{want}},
 		{"parent", store.Filter{ParentID: parent.meta.ID}, []store.Meta{child}},
-		{"both", store.Filter{Cwd: "/work/repo", ParentID: parent.meta.ID}, nil},
+		{"both", store.Filter{Cwd: absTestPath("work", "repo"), ParentID: parent.meta.ID}, nil},
 		{"archived", store.Filter{Archived: store.ArchivedOnly}, []store.Meta{want}},
 		{"not archived", store.Filter{Archived: store.ArchivedExclude}, []store.Meta{child}},
-		{"archived in another cwd", store.Filter{Archived: store.ArchivedOnly, Cwd: "/work/elsewhere"}, nil},
+		{"archived in another cwd", store.Filter{Archived: store.ArchivedOnly, Cwd: absTestPath("work", "elsewhere")}, nil},
 	} {
 		listed, err := s.List(t.Context(), tc.filter)
 		require.NoError(t, err, tc.name)

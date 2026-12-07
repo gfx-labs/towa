@@ -6,7 +6,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"syscall"
+	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,16 +33,6 @@ func toolNames(list []*sdk.Tool) []string {
 		names[i] = t.Name
 	}
 	return names
-}
-
-// alive reports whether a process exists. A zombie counts as gone: it runs
-// nothing, and its parent in the test is the server that was killed.
-func alive(pid int) bool {
-	if err := syscall.Kill(pid, 0); err != nil {
-		return false
-	}
-	stat, err := readProcState(pid)
-	return err != nil || stat != 'Z'
 }
 
 func TestEveryTransportListsAndCalls(t *testing.T) {
@@ -199,12 +191,15 @@ func TestCloseDoesNotWaitForAProcessOutsideTheGroup(t *testing.T) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		t.Run(stream, func(t *testing.T) {
 			m := newTestManager(t, Options{Servers: []Server{stdioServer(t, "s", modeDetach)}})
-			res, err := m.CallTool(t.Context(), "s", "detach", jsontext.Value(`{"stream":"`+stream+`"}`))
+			res, err := m.CallTool(t.Context(), "s", "detach", jsontext.Value(`{"stream":`+strconv.Quote(stream)+`}`))
 			require.NoError(t, err)
+			if runtime.GOOS == "windows" && res.IsError && strings.Contains(strings.ToLower(textOf(t, res)), "access is denied") {
+				t.Skip("parent job forbids breakaway processes")
+			}
 			require.False(t, res.IsError, "%v", res.Content)
 			var out pidsOutput
 			require.NoError(t, json.Unmarshal([]byte(textOf(t, res)), &out))
-			t.Cleanup(func() { _ = syscall.Kill(out.Child, syscall.SIGKILL) })
+			t.Cleanup(func() { _ = killPID(out.Child) })
 
 			closed := make(chan error, 1)
 			go func() { closed <- m.Close() }()
@@ -223,7 +218,7 @@ func TestCloseDoesNotWaitForAProcessOutsideTheGroup(t *testing.T) {
 func TestServerThatDiesIsStartedAgain(t *testing.T) {
 	m := newTestManager(t, Options{Servers: []Server{stdioServer(t, "s", modeServe)}})
 	first := callPids(t, m, "s")
-	require.NoError(t, syscall.Kill(first.PID, syscall.SIGKILL))
+	require.NoError(t, killPID(first.PID))
 	require.Eventually(t, func() bool { return !m.Connected("s") }, 10*time.Second, 10*time.Millisecond)
 	second := callPids(t, m, "s")
 	require.NotEqual(t, first.PID, second.PID)

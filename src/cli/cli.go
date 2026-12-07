@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -48,10 +49,10 @@ func OSHost() Host {
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
 		CloseStdio: func() error {
-			return errors.Join(os.Stdin.Close(), os.Stdout.Close())
+			return errors.Join(closeStdioFile(os.Stdin), closeStdioFile(os.Stdout))
 		},
 		Environ:   os.Environ(),
-		SystemDir: "/etc/towa",
+		SystemDir: defaultSystemDir(),
 	}
 }
 
@@ -166,9 +167,9 @@ func sources(h Host) config.Sources {
 		Environ:   h.Environ,
 		Files:     filepath.SplitList(lookup(h.Environ, config.EnvFiles)),
 	}
-	// The accounts that logins made. Without XDG_STATE_HOME and HOME there
-	// is no auth store, so there are none.
-	if lookup(h.Environ, "XDG_STATE_HOME") != "" || lookup(h.Environ, "HOME") != "" {
+	// The accounts that logins made. Without an auth state directory there
+	// are none.
+	if _, err := auth.StateDirEnv(h.Environ); err == nil {
 		src.StoredAccounts = func() (map[string]string, error) {
 			store, err := authStore(h)
 			if err != nil {
@@ -177,12 +178,18 @@ func sources(h Host) config.Sources {
 			return store.Accounts()
 		}
 	}
-	// The user's config directory, by the XDG rule. Without XDG_CONFIG_HOME
-	// and HOME there is no such directory, so that layer is empty.
+	// The user's config directory, by the XDG rule (with Windows APPDATA
+	// fallback). Without one that layer is empty.
 	if dir := lookup(h.Environ, "XDG_CONFIG_HOME"); dir != "" {
 		src.UserDir = filepath.Join(dir, "towa")
 	} else if home := lookup(h.Environ, "HOME"); home != "" {
 		src.UserDir = filepath.Join(home, ".config", "towa")
+	} else if runtime.GOOS == "windows" {
+		if dir := lookup(h.Environ, "APPDATA"); dir != "" {
+			src.UserDir = filepath.Join(dir, "towa")
+		} else if prof := lookup(h.Environ, "USERPROFILE"); prof != "" {
+			src.UserDir = filepath.Join(prof, ".config", "towa")
+		}
 	}
 	return src
 }
@@ -323,7 +330,11 @@ func (configCmd) Run(loaded *config.Loaded, h Host) error {
 func lookup(environ []string, name string) string {
 	value := ""
 	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if k == name || (runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
 			value = v
 		}
 	}

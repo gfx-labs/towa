@@ -42,11 +42,11 @@ func (s *Store) PutBlob(ctx context.Context, id uuid.UUID, mimeType string, cont
 		return transcript.Stored{}, err
 	}
 	// The shared lock keeps Delete away while the content is written.
-	log, _, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
+	h, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
 	if err != nil {
 		return transcript.Stored{}, err
 	}
-	defer log.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
+	defer h.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
 
 	session := s.SessionDir(id)
 	blobs := filepath.Join(session, blobsName)
@@ -107,12 +107,12 @@ func (s *Store) OpenBlob(ctx context.Context, id uuid.UUID, hash string) (io.Rea
 	if err != nil {
 		return nil, err
 	}
-	log, _, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
+	h, err := s.openLog(id, os.O_RDONLY, filelock.Shared)
 	if err != nil {
 		return nil, err
 	}
-	defer log.Close() //nolint:errcheck // Read only.
-	f, err := os.Open(filepath.Join(s.SessionDir(id), blobsName, name))
+	defer h.Close() //nolint:errcheck // Read only.
+	f, err := openRead(filepath.Join(s.SessionDir(id), blobsName), name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("%w: session %s has no content %s", store.ErrNotFound, id, hash)

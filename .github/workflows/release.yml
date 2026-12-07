@@ -103,3 +103,39 @@ jobs:
           gh release download "$TAG" -p checksums.txt -D dist
           (cd dist && shasum -a 256 ./*.tar.gz | sed 's| \./| |' >> checksums.txt)
           gh release upload --clobber "$TAG" dist/*.tar.gz dist/checksums.txt
+
+  windows:
+    needs: [release-please, darwin]
+    if: needs.release-please.outputs.release_created
+    runs-on: windows-latest
+    environment: release
+    steps:
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: attach binaries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            name=towa_${TAG#v}_windows_${arch}
+            mkdir "dist/$name"
+            CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X github.com/gfx-labs/towa/src/cli.buildVersion=$TAG" \
+              -o "dist/$name/towa.exe" ./cmd/towa
+            cp LICENSE README.md "dist/$name/"
+            (cd dist && 7z a -tzip "$name.zip" "$name")
+          done
+          ./dist/towa_${TAG#v}_windows_amd64/towa.exe --version
+          gh release download "$TAG" -p checksums.txt -D dist
+          (cd dist && sha256sum ./*.zip | sed 's| \./| |' >> checksums.txt)
+          gh release upload --clobber "$TAG" dist/*.zip dist/checksums.txt

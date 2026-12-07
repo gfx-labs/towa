@@ -43,7 +43,7 @@ type accountsCmd struct{}
 
 // authStore returns the store in the state directory of h's environment.
 func authStore(h Host) (*auth.Store, error) {
-	dir, err := auth.StateDir(lookup(h.Environ, "XDG_STATE_HOME"), lookup(h.Environ, "HOME"))
+	dir, err := auth.StateDirEnv(h.Environ)
 	if err != nil {
 		return nil, err
 	}

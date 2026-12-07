@@ -112,7 +112,7 @@ func bashTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set) tools.Tool
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 			var args bashArgs
 			if err := json.Unmarshal(call.Input, &args, json.RejectUnknownMembers(true)); err != nil {
-				return tools.TextResult(transcript.OutcomeFailed, "Invalid bash input: "+err.Error()), nil
+				return tools.TextResult(transcript.OutcomeFailed, fmt.Sprintf("Invalid %s input: %s", spec.Name, err)), nil
 			}
 			in := shell.Input{Command: args.Command, CancelGrace: stopGrace, TimeoutGrace: stopGrace}
 			if args.Timeout != nil {

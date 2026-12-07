@@ -29,19 +29,6 @@ type childrenIndex struct {
 	Children     map[string][]uuid.UUID `json:"children"`
 }
 
-// lockRoot orders changes to the root namespace, including making an
-// index. It is never acquired while holding a session log lock.
-func (s *Store) lockRoot(how filelock.Mode) (*os.File, error) {
-	f, err := os.Open(s.root)
-	if err != nil {
-		return nil, err
-	}
-	if err := filelock.Lock(f, how); err != nil {
-		return nil, errors.Join(err, f.Close())
-	}
-	return f, nil
-}
-
 // List returns matching sessions in id order, oldest first. Filters apply
 // before the limit; After is exclusive, even if its session was deleted.
 func (s *Store) List(ctx context.Context, filter store.Filter) ([]store.Meta, error) {
@@ -70,7 +57,7 @@ func (s *Store) List(ctx context.Context, filter store.Filter) ([]store.Meta, er
 	defer root.Close() //nolint:errcheck // Closing drops the directory lock.
 	var ids []uuid.UUID
 	if filter.ParentID != uuid.Nil() {
-		ids, err = s.children(ctx, root, filter.ParentID)
+		ids, err = s.children(ctx, filter.ParentID)
 	} else {
 		ids, err = s.ids(ctx)
 	}
@@ -151,13 +138,13 @@ func (s *Store) ids(ctx context.Context) ([]uuid.UUID, error) {
 
 // children uses the derived index when it describes the current root,
 // otherwise builds it from the session directories. Root is locked
-// exclusively until the caller has finished using it.
-func (s *Store) children(ctx context.Context, root *os.File, parent uuid.UUID) ([]uuid.UUID, error) {
+// Root is locked exclusively until the caller has finished using it.
+func (s *Store) children(ctx context.Context, parent uuid.UUID) ([]uuid.UUID, error) {
 	path := filepath.Join(s.root, indexDir)
 	if err := os.Mkdir(path, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
-	info, err := root.Stat()
+	info, err := os.Stat(s.root)
 	if err != nil {
 		return nil, err
 	}

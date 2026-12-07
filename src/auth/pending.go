@@ -58,12 +58,16 @@ func (s *Store) SavePending(ctx context.Context, provider string, p PendingLogin
 // LoadPending reads the login that waits for the provider's code. Without
 // one the error is ErrNoPendingLogin.
 func (s *Store) LoadPending(provider string) (PendingLogin, error) {
+	return s.loadPending(provider, true)
+}
+
+func (s *Store) loadPending(provider string, takeLock bool) (PendingLogin, error) {
 	path, err := s.pendingPath(provider)
 	if err != nil {
 		return PendingLogin{}, err
 	}
 	var p PendingLogin
-	err = readFile(path, &p)
+	err = readFile(path, path+".lock", takeLock, &p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return PendingLogin{}, fmt.Errorf("%s: %w", provider, ErrNoPendingLogin)
 	}
@@ -83,7 +87,7 @@ func (s *Store) DeletePending(ctx context.Context, provider string, completed Pe
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	current, err := s.LoadPending(provider)
+	current, err := s.loadPending(provider, false)
 	if err != nil {
 		return err
 	}

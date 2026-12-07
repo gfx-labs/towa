@@ -16,7 +16,7 @@ import (
 // modelListsPath is the file the providers' model lists are kept in, beside
 // the auth store's directory.
 func modelListsPath(h Host) (string, error) {
-	dir, err := auth.StateDir(lookup(h.Environ, "XDG_STATE_HOME"), lookup(h.Environ, "HOME"))
+	dir, err := auth.StateDirEnv(h.Environ)
 	if err != nil {
 		return "", err
 	}

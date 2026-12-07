@@ -83,7 +83,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 
 	// Loading it takes it over: the first connection's turn is cancelled
 	// and has stopped before the load answers.
-	second.Send(loadRequest(`4`, id, "/work"))
+	second.Send(loadRequest(`4`, id, workDir))
 	require.Equal(t, id, <-stopped)
 	got, _ = first.Await(`2`)
 	require.JSONEq(t, cancelled, string(got[`2`].Result))
@@ -114,7 +114,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 	first.Send(request(`4`, "session/status", `{"sessionId":"`+id+`"}`))
 	got, _ = first.Await(`4`)
 	require.JSONEq(t, `{"status":"saved"}`, string(got[`4`].Result))
-	first.Send(request(`5`, "session/resume", `{"sessionId":"`+id+`","cwd":"/work"}`))
+	first.Send(request(`5`, "session/resume", `{"sessionId":"`+id+`","cwd":`+workDirJSON+`}`))
 	got, _ = first.Await(`5`)
 	require.Nil(t, got[`5`].Error)
 	first.Send(prompt(`6`, id, "third"))
@@ -122,7 +122,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 	require.JSONEq(t, endTurn, string(got[`6`].Result))
 
 	third, _ := connect(t, host)
-	third.Send(initialize, loadRequest(`1`, id, "/work"))
+	third.Send(initialize, loadRequest(`1`, id, workDir))
 	got, others = third.Await(`"init"`, `1`)
 	require.Nil(t, got[`1`].Error)
 	replayed, _ = shown(t, others)

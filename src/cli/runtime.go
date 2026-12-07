@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -138,7 +139,7 @@ func newRuntimeFactory(ctx context.Context, cfg config.Config, h Host, tel *tele
 		LookupEnv: func(name string) (string, bool) {
 			for _, entry := range slices.Backward(h.Environ) {
 				key, value, found := strings.Cut(entry, "=")
-				if found && key == name {
+				if found && (key == name || (runtime.GOOS == "windows" && strings.EqualFold(key, name))) {
 					return value, true
 				}
 			}
@@ -339,8 +340,12 @@ func (f *generation) loadContext(turn loop.Turn) (*agentctx.Loaded, error) {
 	contextConfig := f.cfg.Context
 	contextConfig.Agents = append(slices.Clone(contextConfig.Agents), turn.ContextFiles...)
 	contextConfig.SkillsDirs = append(slices.Clone(contextConfig.SkillsDirs), turn.SkillsDirs...)
+	homeDir := lookup(f.host.Environ, "HOME")
+	if homeDir == "" && runtime.GOOS == "windows" {
+		homeDir = lookup(f.host.Environ, "USERPROFILE")
+	}
 	return agentctx.Load(agentctx.Request{
-		Config: contextConfig, WorkDir: turn.Cwd, HomeDir: lookup(f.host.Environ, "HOME"), Skills: &f.skills,
+		Config: contextConfig, WorkDir: turn.Cwd, HomeDir: homeDir, Skills: &f.skills,
 	})
 }
 

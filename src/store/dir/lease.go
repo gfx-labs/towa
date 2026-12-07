@@ -16,55 +16,62 @@ import (
 	"github.com/gfx-labs/towa/src/support/filelock"
 )
 
-// leaseName is the file in a session's directory whose lock is the lease.
-// It holds the pid of the process that took it, for the error another
-// process gets. The kernel drops the lock when that process ends however
-// it ends, so a lease is never left behind.
-const leaseName = "lease"
-
 // lease is a held lease: closing the file drops the lock.
-type lease struct{ f *os.File }
+type lease struct {
+	f      *os.File
+	path   string
+	unlink bool
+}
 
-func (l lease) Close() error { return l.f.Close() }
+func (l lease) Close() error {
+	err := l.f.Close()
+	if l.unlink && l.path != "" {
+		_ = os.Remove(l.path)
+	}
+	return err
+}
 
 // Lease implements store.Store.
 func (s *Store) Lease(ctx context.Context, id uuid.UUID) (io.Closer, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, err := s.takeLease(id)
-	if err != nil {
-		return nil, err
-	}
-	return lease{f}, nil
+	return s.takeLease(id)
 }
 
-func (s *Store) takeLease(id uuid.UUID) (*os.File, error) {
+func (s *Store) takeLease(id uuid.UUID) (lease, error) {
 	dir := s.SessionDir(id)
 	if _, err := os.Lstat(filepath.Join(dir, metaName)); errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, id)
+		return lease{}, fmt.Errorf("%w: %s", store.ErrNotFound, id)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, leaseName), os.O_RDWR|os.O_CREATE, fileMode)
+	path, err := s.leaseFile(id)
+	if err != nil {
+		return lease{}, err
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, fileMode)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%w: %s", store.ErrNotFound, id)
+			return lease{}, fmt.Errorf("%w: %s", store.ErrNotFound, id)
 		}
-		return nil, err
+		return lease{}, err
 	}
 	if err := filelock.TryLock(f, filelock.Exclusive); err != nil {
 		if errors.Is(err, filelock.ErrHeld) {
-			return nil, errors.Join(&store.LeasedError{ID: id, PID: leaseHolder(f)}, f.Close())
+			return lease{}, errors.Join(&store.LeasedError{ID: id, PID: leaseHolder(f)}, f.Close())
 		}
-		return nil, errors.Join(err, f.Close())
+		return lease{}, errors.Join(err, f.Close())
+	}
+	if _, err := os.Lstat(filepath.Join(dir, metaName)); errors.Is(err, fs.ErrNotExist) {
+		return lease{}, closeAfter(fmt.Errorf("%w: %s", store.ErrNotFound, id), f)
 	}
 	pid := []byte(strconv.Itoa(os.Getpid()) + "\n")
 	if err := f.Truncate(0); err != nil {
-		return nil, errors.Join(err, f.Close())
+		return lease{}, errors.Join(err, f.Close())
 	}
 	if _, err := f.WriteAt(pid, 0); err != nil {
-		return nil, errors.Join(err, f.Close())
+		return lease{}, errors.Join(err, f.Close())
 	}
-	return f, nil
+	return lease{f: f, path: path}, nil
 }
 
 // leaseHolder reads the pid a lease's holder wrote, or zero.

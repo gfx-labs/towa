@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -52,15 +53,21 @@ func (s Store) Dir(environ []string) (string, error) {
 	if s.Root != "" {
 		return s.Root, nil
 	}
-	state := storeEnv(environ, "XDG_STATE_HOME")
-	if !filepath.IsAbs(state) {
-		home := storeEnv(environ, "HOME")
-		if !filepath.IsAbs(home) {
-			return "", errors.New("store.root is not set, and neither XDG_STATE_HOME nor HOME is an absolute path to derive it from")
-		}
-		state = filepath.Join(home, ".local", "state")
+	if state := storeEnv(environ, "XDG_STATE_HOME"); filepath.IsAbs(state) {
+		return filepath.Join(state, "towa", "sessions"), nil
 	}
-	return filepath.Join(state, "towa", "sessions"), nil
+	if home := storeEnv(environ, "HOME"); filepath.IsAbs(home) {
+		return filepath.Join(home, ".local", "state", "towa", "sessions"), nil
+	}
+	if runtime.GOOS == "windows" {
+		if dir := storeEnv(environ, "LOCALAPPDATA"); filepath.IsAbs(dir) {
+			return filepath.Join(dir, "towa", "sessions"), nil
+		}
+		if prof := storeEnv(environ, "USERPROFILE"); filepath.IsAbs(prof) {
+			return filepath.Join(prof, ".local", "state", "towa", "sessions"), nil
+		}
+	}
+	return "", errors.New("store.root is not set, and neither XDG_STATE_HOME nor HOME is an absolute path to derive it from")
 }
 
 // storeEnv returns the value of name in environ, or "" when it is not set.
@@ -68,7 +75,11 @@ func (s Store) Dir(environ []string) (string, error) {
 func storeEnv(environ []string, name string) string {
 	value := ""
 	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if k == name || (runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
 			value = v
 		}
 	}
