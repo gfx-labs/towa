@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/gfx-labs/towa/src/config"
@@ -149,19 +148,19 @@ func normalizeProgram(program string) string {
 }
 
 func preparePosixCommand(cmd *exec.Cmd, in Input) {
-	env := os.Environ()
-	msys := config.Getenv(env, "MSYS")
-	if !slices.Contains(strings.Fields(msys), "noglob") {
-		val := "noglob"
-		if msys != "" {
-			val = msys + " noglob"
+	if n := len(cmd.Args); n > 0 {
+		if !strings.ContainsAny(cmd.Args[n-1], " \t\"") && strings.ContainsAny(cmd.Args[n-1], "*?[") {
+			// Ensure Go's EscapeArg quotes single-token wildcard commands so
+			// MSYS2 startup does not expand globs before bash -c runs.
+			cmd.Args[n-1] = " " + cmd.Args[n-1]
 		}
-		env = setEnvVar(env, "MSYS", val)
 	}
-	if in.Login && config.Getenv(env, "CHERE_INVOKING") == "" {
-		env = setEnvVar(env, "CHERE_INVOKING", "1")
+	if in.Login {
+		env := os.Environ()
+		if config.Getenv(env, "CHERE_INVOKING") == "" {
+			cmd.Env = setEnvVar(env, "CHERE_INVOKING", "1")
+		}
 	}
-	cmd.Env = env
 }
 
 func setEnvVar(environ []string, name, value string) []string {

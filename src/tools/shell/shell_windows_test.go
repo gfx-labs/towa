@@ -281,12 +281,12 @@ func TestGitBashExecutionAndProcessTree(t *testing.T) {
 		Program: gitBash,
 		Dir:     "sub",
 		Login:   true,
-		Command: "printf '%s:' *.txt",
+		Command: `printf '%s:' *.txt "two words"`,
 	})
 	require.NoError(t, err)
 	require.Equal(t, shell.EndExited, res.End)
 	require.Zero(t, res.ExitCode, "output: %s", res.Output)
-	require.Equal(t, "a.txt:b.txt:", res.Output)
+	require.Equal(t, "a.txt:b.txt:two words:", res.Output)
 
 	s2 := &stream{}
 	e.Progress = s2.progress
