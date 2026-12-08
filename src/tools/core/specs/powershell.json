@@ -1,0 +1,23 @@
+{
+  "name": "powershell",
+  "summary": "Execute PowerShell commands (Get-ChildItem, Select-String, git, etc.)",
+  "description": "Run a PowerShell command in the session's working directory and wait for it to finish. On Windows, pwsh is used when available and otherwise Windows PowerShell (powershell.exe). The command has no terminal and its standard input is empty, so a program that waits for input fails or hangs until the timeout. Standard output and standard error come back together, followed by the exit code when it is not zero. Only the first {shell_output_chars} characters of output are returned. A command that runs past its timeout ({shell_timeout_ms} ms unless the call sets one, at most {shell_max_timeout_ms} ms) is stopped with its process tree. Commands run without an operating system sandbox. With run_in_background set, the call returns at once with a job id and the absolute path of a file the output is written to. The command keeps a timeout, {shell_max_timeout_ms} ms unless the call sets one. When it ends, you are told how it ended and given the end of its output. The turn does not end while a background command runs: when you finish your work, you are woken with each command's result as it ends.",
+  "guidance": [
+    "Use powershell to run commands and find or search files (prefer rg if available, or Get-ChildItem and Select-String; avoid Windows System32 find.exe, which searches text in files rather than walking directories).",
+    "Edit files with read, write, edit, or apply_patch rather than PowerShell scripts.",
+    "Commands in powershell get no terminal and no input. Use non-interactive flags (such as -y, --no-edit, --no-pager, -NonInteractive, or a message given with -m), and never start an editor, a pager, or a REPL.",
+    "For a long command whose result you do not need right away, such as a build or a test suite, set run_in_background and keep working. Do not use Start-Job, &, or sleep/poll loops: use powershell_output to wait for a job or read its output, and powershell_stop to stop one.",
+    "To wait for a background job, call powershell_output with block set. Do not run Start-Sleep, or check the job's output file, in a loop."
+  ],
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "command": {"type": "string", "description": "The PowerShell command to run."},
+      "timeout": {"type": "number", "description": "Timeout in milliseconds, more than 0 and at most {shell_max_timeout_ms}. Omit for {shell_timeout_ms}."},
+      "description": {"type": "string", "description": "A few plain words saying what the command does. The user sees this."},
+      "run_in_background": {"type": "boolean", "description": "Run the command in the background and return at once with a job id."}
+    },
+    "required": ["command"],
+    "additionalProperties": false
+  }
+}

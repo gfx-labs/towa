@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestServeAnswersAClientOnStdio(t *testing.T) {
 
 	w.Send(
 		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1}}`,
-		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"`+dir+`","mcpServers":[]}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":`+strconv.Quote(dir)+`,"mcpServers":[]}}`,
 	)
 	got, _ := w.Await(`0`, `1`)
 	require.Nil(t, got[`0`].Error)
@@ -167,7 +168,7 @@ accounts:
 	}()
 	w.Send(
 		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"auth":{"terminal":true}}}}`,
-		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"`+dir+`","mcpServers":[]}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":`+strconv.Quote(dir)+`,"mcpServers":[]}}`,
 	)
 	got, _ := w.Await(`0`, `1`)
 	require.Nil(t, got[`0`].Error)

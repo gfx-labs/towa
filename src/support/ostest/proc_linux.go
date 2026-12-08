@@ -1,4 +1,4 @@
-package mcp
+package ostest
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"os"
 )
 
-// readProcState returns the state letter of a process from /proc.
 func readProcState(pid int) (byte, error) {
 	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {

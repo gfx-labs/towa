@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -135,15 +134,7 @@ func newRuntimeFactory(ctx context.Context, cfg config.Config, h Host, tel *tele
 	f.mcpOptions = mcpRuntimeOptions{
 		Config: cfg.MCP, HTTPClient: f.client, Tokens: tokens,
 		Logger: tel.Logger, Tracer: tel.Tracer, Version: version(),
-		LookupEnv: func(name string) (string, bool) {
-			for _, entry := range slices.Backward(h.Environ) {
-				key, value, found := strings.Cut(entry, "=")
-				if found && key == name {
-					return value, true
-				}
-			}
-			return "", false
-		},
+		LookupEnv: func(name string) (string, bool) { return config.LookupEnv(h.Environ, name) },
 	}
 	f.pool, err = newMCPPool(f.mcpOptions)
 	if err != nil {
@@ -340,7 +331,7 @@ func (f *generation) loadContext(turn loop.Turn) (*agentctx.Loaded, error) {
 	contextConfig.Agents = append(slices.Clone(contextConfig.Agents), turn.ContextFiles...)
 	contextConfig.SkillsDirs = append(slices.Clone(contextConfig.SkillsDirs), turn.SkillsDirs...)
 	return agentctx.Load(agentctx.Request{
-		Config: contextConfig, WorkDir: turn.Cwd, HomeDir: lookup(f.host.Environ, "HOME"), Skills: &f.skills,
+		Config: contextConfig, WorkDir: turn.Cwd, HomeDir: config.HomeDir(f.host.Environ), Skills: &f.skills,
 	})
 }
 

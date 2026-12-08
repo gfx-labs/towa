@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -67,14 +67,12 @@ func startSockets(t *testing.T) *socketProcess {
 	}
 	configFile := filepath.Join(dir, "config.yaml")
 	body := "telemetry:\n  logs:\n    stderr:\n      level: info\n      format: json\n" +
-		"listen:\n  stdio: true\n  unix:\n    path: \"" + p.unixPath + "\"\n" +
+		"listen:\n  stdio: true\n  unix:\n    path: " + strconv.Quote(p.unixPath) + "\n" +
 		"  tcp:\n    address: \"127.0.0.1:0\"\n"
 	require.NoError(t, os.WriteFile(configFile, []byte(body), 0o600))
 	p.cmd = exec.Command(binary, "--config", configFile, "serve")
-	p.cmd.Env = []string{
-		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
-		"XDG_STATE_HOME=" + filepath.Join(dir, "state"), "HOME=" + dir,
-	}
+	prepareSocketCmd(p.cmd)
+	p.cmd.Env = isolatedEnv(dir)
 	p.cmd.Dir = dir
 	p.cmd.Stdout = p.stdout
 	addresses := make(chan string, 2)
@@ -99,23 +97,6 @@ func startSockets(t *testing.T) *socketProcess {
 		t.Fatal("socket daemon did not announce its bound TCP address")
 	}
 	return p
-}
-
-func (p *socketProcess) stop(t *testing.T) {
-	t.Helper()
-	select {
-	case <-p.done:
-	default:
-		require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
-	}
-	select {
-	case <-p.done:
-		require.NoError(t, p.err, "stderr:\n%s", strings.Join(p.stderr.lines(), "\n"))
-	case <-time.After(timeout):
-		_ = p.cmd.Process.Kill()
-		<-p.done
-		t.Fatal("socket daemon did not stop after SIGTERM")
-	}
 }
 
 func socketClient(t *testing.T, network, address string) (*agent, *acp.ClientSideConnection, *client, net.Conn) {

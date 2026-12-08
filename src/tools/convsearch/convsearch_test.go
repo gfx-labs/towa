@@ -12,6 +12,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/convsearch"
 	"github.com/gfx-labs/towa/src/transcript"
 )
@@ -36,7 +37,7 @@ func newStore(t *testing.T) store.Store {
 
 func newSession(t *testing.T, st store.Store, parent uuid.UUID, created time.Time) *session {
 	t.Helper()
-	meta := store.Meta{ID: uuid.NewV7(), ParentID: parent, Cwd: "/work/repo", Created: created, Updated: created}
+	meta := store.Meta{ID: uuid.NewV7(), ParentID: parent, Cwd: ostest.AbsPath("work", "repo"), Created: created, Updated: created}
 	require.NoError(t, st.Create(t.Context(), meta))
 	return &session{t: t, st: st, id: meta.ID, now: created}
 }

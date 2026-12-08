@@ -14,6 +14,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 )
 
@@ -54,6 +55,11 @@ func session(t *testing.T) (roots fsops.Roots, outside string) {
 	return fsops.Roots{Cwd: cwd, Dirs: []string{extra}}, outside
 }
 
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	ostest.Symlink(t, oldname, newname)
+}
+
 // By default nothing is confined: a path outside the session directories is
 // read and written, and a relative path is still taken from Cwd.
 func TestPathsOutsideTheSessionDirectoriesAreAllowedByDefault(t *testing.T) {
@@ -61,7 +67,7 @@ func TestPathsOutsideTheSessionDirectoriesAreAllowedByDefault(t *testing.T) {
 	cfg, ctx := filesConfig(t), context.Background()
 	require.False(t, cfg.Confine)
 	secret := filepath.Join(outside, "secret.txt")
-	require.NoError(t, os.Symlink(outside, filepath.Join(roots.Cwd, "linkdir")))
+	symlinkOrSkip(t, outside, filepath.Join(roots.Cwd, "linkdir"))
 
 	for _, path := range []string{secret, "../outside/secret.txt", "linkdir/secret.txt"} {
 		res, err := fsops.Read(ctx, roots, cfg, fsops.ReadInput{Path: path}, nil)
@@ -91,10 +97,10 @@ func TestPathsAreConfinedToTheSessionDirectoriesWhenAsked(t *testing.T) {
 	roots.Confine = true
 	cfg, ctx := filesConfig(t), context.Background()
 	secret := filepath.Join(outside, "secret.txt")
-	require.NoError(t, os.Symlink(secret, filepath.Join(roots.Cwd, "link.txt")))
-	require.NoError(t, os.Symlink(outside, filepath.Join(roots.Cwd, "linkdir")))
-	require.NoError(t, os.Symlink(filepath.Join(outside, "absent.txt"), filepath.Join(roots.Cwd, "dangling")))
-	require.NoError(t, os.Symlink(filepath.Join(roots.Dirs[0], "more.txt"), filepath.Join(roots.Cwd, "to-extra")))
+	symlinkOrSkip(t, secret, filepath.Join(roots.Cwd, "link.txt"))
+	symlinkOrSkip(t, outside, filepath.Join(roots.Cwd, "linkdir"))
+	symlinkOrSkip(t, filepath.Join(outside, "absent.txt"), filepath.Join(roots.Cwd, "dangling"))
+	symlinkOrSkip(t, filepath.Join(roots.Dirs[0], "more.txt"), filepath.Join(roots.Cwd, "to-extra"))
 
 	for _, path := range []string{
 		secret,
@@ -226,7 +232,7 @@ func TestWriteCreatesAndReplacesAndReportsTheChange(t *testing.T) {
 	require.Equal(t, "#!/bin/sh\n", *change.Diff().Diff.OldText)
 	info, err := os.Stat(script)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o750), info.Mode().Perm())
+	ostest.RequirePerm(t, info, 0o750)
 	got, err := os.ReadFile(script)
 	require.NoError(t, err)
 	require.Equal(t, "#!/bin/sh\necho hi\n", string(got))

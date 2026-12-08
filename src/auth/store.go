@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/filelock"
 )
 
@@ -65,6 +66,15 @@ func StateDir(xdgStateHome, home string) (string, error) {
 	return "", errors.New("neither XDG_STATE_HOME nor HOME is set, so there is no place for the auth store")
 }
 
+// StateDirEnv returns the auth store's directory from environ, following
+// XDG_STATE_HOME, HOME, and (on Windows) LOCALAPPDATA and USERPROFILE.
+func StateDirEnv(environ []string) (string, error) {
+	if dir := config.UserStateDir(environ, false); dir != "" {
+		return filepath.Join(dir, "auth"), nil
+	}
+	return "", errors.New("neither XDG_STATE_HOME nor HOME is set, so there is no place for the auth store")
+}
+
 // plainName refuses a name that is not a plain file name. An account id
 // names the account's lock file and a provider its pending login, and
 // neither may reach outside the directory.
@@ -79,9 +89,9 @@ func (s *Store) accountsPath() string { return filepath.Join(s.dir, "auth.json")
 
 // read returns the content of auth.json. Without the file there are no
 // accounts.
-func (s *Store) read() (accountsFile, error) {
+func (s *Store) read(takeLock bool) (accountsFile, error) {
 	var f accountsFile
-	if err := readFile(s.accountsPath(), &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := readFile(s.accountsPath(), s.accountsPath()+".lock", takeLock, &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return accountsFile{}, err
 	}
 	return f, nil
@@ -98,7 +108,7 @@ func (s *Store) update(change func(accounts map[string]Tokens) error) (err error
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	f, err := s.read()
+	f, err := s.read(false)
 	if err != nil {
 		return err
 	}
@@ -113,7 +123,7 @@ func (s *Store) update(change func(accounts map[string]Tokens) error) (err error
 
 // Accounts returns the provider of every account in the store, by id.
 func (s *Store) Accounts() (map[string]string, error) {
-	f, err := s.read()
+	f, err := s.read(true)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +140,7 @@ func (s *Store) Load(account string) (Tokens, error) {
 	if err := plainName("account id", account); err != nil {
 		return Tokens{}, err
 	}
-	f, err := s.read()
+	f, err := s.read(true)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -143,8 +153,19 @@ func (s *Store) Load(account string) (Tokens, error) {
 
 // readFile decodes the token file at path into v. A missing file is
 // fs.ErrNotExist.
-func readFile(path string, v any) error {
-	f, err := os.Open(path)
+func readFile(path, lockPath string, takeLock bool, v any) error {
+	if takeLock && lockPath != "" {
+		lf, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+		if err == nil {
+			defer lf.Close() //nolint:errcheck // read only
+			if lockErr := filelock.Lock(lf, filelock.Shared); lockErr != nil {
+				return fmt.Errorf("lock %s: %w", lockPath, lockErr)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	f, err := openRead(path)
 	if err != nil {
 		return err
 	}
@@ -153,13 +174,31 @@ func readFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("%s has mode %04o: a token file must be readable by its owner only", path, perm)
+	if err := checkFileMode(path, info); err != nil {
+		return err
 	}
 	if err := json.UnmarshalRead(f, v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
+}
+
+// openRead opens path through os.OpenRoot so Windows includes FILE_SHARE_DELETE
+// and concurrent replacements do not hit a sharing violation.
+func openRead(path string) (*os.File, error) {
+	r, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	f, openErr := r.Open(filepath.Base(path))
+	closeErr := r.Close()
+	if openErr != nil {
+		return nil, openErr
+	}
+	if closeErr != nil {
+		return nil, errors.Join(closeErr, f.Close())
+	}
+	return f, nil
 }
 
 // Save replaces the account's login, and makes the account when the store

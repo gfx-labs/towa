@@ -221,10 +221,14 @@ func (l *layers) load(ctx *kong.Context) error {
 	// The last assignment of a name wins, as it does for a process.
 	for _, kv := range l.src.Environ {
 		name, value, ok := strings.Cut(kv, "=")
-		if !ok || name == EnvFiles || !strings.HasPrefix(name, prefix) {
+		if !ok || sameEnvName(name, EnvFiles) {
 			continue
 		}
-		key := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(name, prefix), "__", "."))
+		suffix, has := cutEnvPrefix(name, prefix)
+		if !has {
+			continue
+		}
+		key := strings.ToLower(strings.ReplaceAll(suffix, "__", "."))
 		if _, known := l.keys[key]; !known {
 			return fmt.Errorf("config: environment variable %s sets %s, which is not a config key", name, key)
 		}

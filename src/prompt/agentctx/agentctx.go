@@ -359,11 +359,11 @@ func dirsFromRepoRoot(workDir string) ([]string, error) {
 
 // resolvePath turns a configured path into an absolute one.
 func resolvePath(path, workDir, homeDir string) (string, error) {
-	if path == "~" || strings.HasPrefix(path, "~/") {
+	if sub, ok := cutHomePrefix(path); ok {
 		if homeDir == "" {
 			return "", fmt.Errorf("%q needs a home directory and none is known", path)
 		}
-		return filepath.Join(homeDir, strings.TrimPrefix(path, "~")), nil
+		return filepath.Join(homeDir, sub), nil
 	}
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path), nil

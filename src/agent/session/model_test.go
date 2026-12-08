@@ -48,7 +48,7 @@ func TestModelIsChosenPerSessionAndSwitchedBetweenTurns(t *testing.T) {
 		require.Equal(t, acp.SessionConfigValueId("claude:work/claude-opus-4-7"), current)
 		require.Equal(t, []acp.SessionConfigValueId{"claude:work/claude-opus-4-7", "codex:work/gpt-6.1-sol"}, choices)
 
-		w.Send(request(`"second"`, "session/new", `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"model":"gpt-6.1-sol"}}}`))
+		w.Send(request(`"second"`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[],"_meta":{"towa":{"model":"gpt-6.1-sol"}}}`))
 		got, _ := w.Await(`"second"`)
 		var second acp.NewSessionResponse
 		require.NoError(t, json.Unmarshal(got[`"second"`].Result, &second))
@@ -91,7 +91,7 @@ func TestModelIsChosenPerSessionAndSwitchedBetweenTurns(t *testing.T) {
 		w.Send(
 			request(`6`, "session/set_config_option", `{"sessionId":"`+id+`","configId":"model","value":"glm"}`),
 			request(`7`, "session/set_config_option", `{"sessionId":"`+id+`","configId":"model","value":"sonnet"}`),
-			request(`8`, "session/new", `{"cwd":"/work","mcpServers":[],"_meta":{"towa":{"model":"glm"}}}`),
+			request(`8`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[],"_meta":{"towa":{"model":"glm"}}}`),
 		)
 		got, _ = w.Await(`6`, `7`, `8`)
 		for _, n := range []string{`6`, `7`, `8`} {

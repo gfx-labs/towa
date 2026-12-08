@@ -52,3 +52,28 @@ jobs:
         with:
           version: v2.15.0
           working-directory: tools/conformance
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: static build
+        env:
+          CGO_ENABLED: "0"
+        run: go build ./...
+      - name: arm64 build
+        env:
+          GOOS: windows
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build ./...
+      - run: go vet ./...
+      - name: tests
+        run: go test ./...
+      - name: conformance
+        run: |
+          go -C tools/conformance vet ./...
+          go -C tools/conformance test ./...

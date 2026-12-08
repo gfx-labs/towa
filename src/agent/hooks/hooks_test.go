@@ -3,11 +3,14 @@ package hooks_test
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -15,18 +18,98 @@ import (
 
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/transcript"
 )
 
 // long is a timeout no passing test reaches.
 const long = time.Minute
 
-// script writes an executable shell script and returns its path.
-func script(t *testing.T, dir, name, body string) string {
-	t.Helper()
-	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700))
-	return path
+const hookHelperFlag = "--towa-hook-helper"
+
+func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == hookHelperFlag {
+		runHookHelper(os.Args[2], os.Args[3:])
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func runHookHelper(mode string, args []string) {
+	switch mode {
+	case "sleep":
+		ostest.SleepForever()
+	case "record":
+		data, err := io.ReadAll(os.Stdin)
+		if err == nil && len(args) >= 1 {
+			err = os.WriteFile(args[0], data, 0o600)
+			if err == nil {
+				if cwd, wdErr := os.Getwd(); wdErr == nil {
+					err = os.WriteFile(args[0]+".pwd", []byte(cwd+"\n"), 0o600)
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.WriteString(`{"decision":"allow"}` + "\n")
+	case "mark":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		if len(args) >= 1 {
+			f, err := os.OpenFile(args[0], os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			_, _ = f.WriteString("ran\n")
+			_ = f.Close()
+		}
+		_, _ = os.Stdout.WriteString(`{"decision":"allow"}` + "\n")
+	case "echo":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		if len(args) >= 1 && args[0] != "" {
+			_, _ = os.Stdout.WriteString(args[0] + "\n")
+		}
+	case "echo-err-exit3":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = os.Stdout.WriteString(`{"decision":"allow"}` + "\n")
+		_, _ = os.Stderr.WriteString("broken\n")
+		os.Exit(3)
+	case "err-exit3":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = os.Stderr.WriteString("broken\n")
+		os.Exit(3)
+	case "kill":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		ostest.KillSelf()
+	case "big":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = fmt.Printf(`{"decision":"allow"}%4096s`, "")
+	case "spawn-hold", "leave-holding":
+		cmd := exec.Command(os.Args[0], hookHelperFlag, "sleep")
+		if mode == "leave-holding" {
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		}
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(args[0], []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			_ = cmd.Process.Kill()
+			os.Exit(1)
+		}
+		if mode == "spawn-hold" {
+			ostest.SleepForever()
+		}
+		_, _ = os.Stdout.WriteString(`{"decision":"allow"}` + "\n")
+	}
+}
+
+func helperHook(event, mode string, extra ...string) config.Hook {
+	cmd := append([]string{os.Args[0], hookHelperFlag, mode}, extra...)
+	return config.Hook{Event: event, Command: cmd, Timeout: long}
 }
 
 func session(t *testing.T) hooks.Session {
@@ -48,17 +131,15 @@ func readFile(t *testing.T, path string) string {
 func TestEachEventSendsItsJSONAndRunsInTheSessionDirectory(t *testing.T) {
 	dir := t.TempDir()
 	s := session(t)
-	// The script keeps what it was sent and where it ran.
-	record := script(t, dir, "record", `cat > "$1"; pwd > "$1.pwd"; echo '{"decision":"allow"}'`)
 	input := jsontext.Value(`{"command":"ls"}`)
 	parts := []transcript.Part{{Text: "hello"}}
 	out := func(name string) string { return filepath.Join(dir, name+".json") }
 
 	r := hooks.New([]config.Hook{
-		hook(config.HookPreTool, record, out("pre")),
-		hook(config.HookPostTool, record, out("post")),
-		hook(config.HookPrompt, record, out("prompt")),
-		hook(config.HookStop, record, out("stop")),
+		helperHook(config.HookPreTool, "record", out("pre")),
+		helperHook(config.HookPostTool, "record", out("post")),
+		helperHook(config.HookPrompt, "record", out("prompt")),
+		helperHook(config.HookStop, "record", out("stop")),
 	})
 
 	d, err := r.PreTool(t.Context(), s, "call-1", "Bash", input)
@@ -91,19 +172,18 @@ func TestEachEventSendsItsJSONAndRunsInTheSessionDirectory(t *testing.T) {
 
 func TestOnlyHooksForTheEventAndToolRun(t *testing.T) {
 	dir := t.TempDir()
-	mark := script(t, dir, "mark", `cat > /dev/null; echo ran >> "$1"; echo '{"decision":"allow"}'`)
 	log := filepath.Join(dir, "log")
 	path := func(name string) string { return filepath.Join(dir, name) }
 
-	bash := hook(config.HookPreTool, mark, path("bash"))
+	bash := helperHook(config.HookPreTool, "mark", path("bash"))
 	bash.Tools = []string{"Bash", "shell"}
-	edit := hook(config.HookPreTool, mark, path("edit"))
+	edit := helperHook(config.HookPreTool, "mark", path("edit"))
 	edit.Tools = []string{"Edit"}
 	r := hooks.New([]config.Hook{
 		bash, edit,
-		hook(config.HookPreTool, mark, path("any")),
-		hook(config.HookPostTool, mark, path("post")),
-		hook(config.HookPrompt, mark, log),
+		helperHook(config.HookPreTool, "mark", path("any")),
+		helperHook(config.HookPostTool, "mark", path("post")),
+		helperHook(config.HookPrompt, "mark", log),
 	})
 
 	_, err := r.PreTool(t.Context(), session(t), "c", "shell", jsontext.Value(`{}`))
@@ -122,10 +202,11 @@ func TestOnlyHooksForTheEventAndToolRun(t *testing.T) {
 
 func TestADenyStopsTheHooksAfterIt(t *testing.T) {
 	dir := t.TempDir()
-	deny := script(t, dir, "deny", `cat > /dev/null; echo '{"decision":"deny","reason":"rm is not allowed here"}'`)
-	mark := script(t, dir, "mark", `cat > /dev/null; echo ran > "$1"; echo '{"decision":"allow"}'`)
 	later := filepath.Join(dir, "later")
-	r := hooks.New([]config.Hook{hook(config.HookPreTool, deny), hook(config.HookPreTool, mark, later)})
+	r := hooks.New([]config.Hook{
+		helperHook(config.HookPreTool, "echo", `{"decision":"deny","reason":"rm is not allowed here"}`),
+		helperHook(config.HookPreTool, "mark", later),
+	})
 
 	d, err := r.PreTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{"command":"rm -rf /"}`))
 	require.NoError(t, err)
@@ -135,10 +216,11 @@ func TestADenyStopsTheHooksAfterIt(t *testing.T) {
 
 func TestAChangedInputReachesTheNextHookAndTheCaller(t *testing.T) {
 	dir := t.TempDir()
-	change := script(t, dir, "change", `cat > /dev/null; echo '{"decision":"allow","input":{"command":"ls -la"}}'`)
-	record := script(t, dir, "record", `cat > "$1"; echo '{"decision":"allow"}'`)
 	seen := filepath.Join(dir, "seen.json")
-	r := hooks.New([]config.Hook{hook(config.HookPreTool, change), hook(config.HookPreTool, record, seen)})
+	r := hooks.New([]config.Hook{
+		helperHook(config.HookPreTool, "echo", `{"decision":"allow","input":{"command":"ls -la"}}`),
+		helperHook(config.HookPreTool, "record", seen),
+	})
 
 	d, err := r.PreTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{"command":"ls"}`))
 	require.NoError(t, err)
@@ -152,24 +234,25 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
 		name string
-		body string
+		mode string
+		arg  string
 		kind hooks.Kind
 	}{
 		// The answer on stdout says allow. The exit status wins.
-		{"non-zero exit with an allow printed", `echo '{"decision":"allow"}'; echo broken >&2; exit 3`, hooks.KindExit},
-		{"killed by a signal", `kill -TERM $$`, hooks.KindExit},
-		{"no output", `cat > /dev/null`, hooks.KindOutput},
-		{"not JSON", `echo allow`, hooks.KindOutput},
-		{"two answers", `echo '{"decision":"allow"}{"decision":"allow"}'`, hooks.KindOutput},
-		{"unknown decision", `echo '{"decision":"approve"}'`, hooks.KindOutput},
-		{"no decision", `echo '{}'`, hooks.KindOutput},
-		{"unknown member", `echo '{"decision":"allow","continue":true}'`, hooks.KindOutput},
-		{"deny without a reason", `echo '{"decision":"deny"}'`, hooks.KindOutput},
-		{"deny with an input", `echo '{"decision":"deny","reason":"no","input":{}}'`, hooks.KindOutput},
+		{"non-zero exit with an allow printed", "echo-err-exit3", "", hooks.KindExit},
+		{"killed by host", "kill", "", hooks.KindExit},
+		{"no output", "echo", "", hooks.KindOutput},
+		{"not JSON", "echo", "allow", hooks.KindOutput},
+		{"two answers", "echo", `{"decision":"allow"}{"decision":"allow"}`, hooks.KindOutput},
+		{"unknown decision", "echo", `{"decision":"approve"}`, hooks.KindOutput},
+		{"no decision", "echo", `{}`, hooks.KindOutput},
+		{"unknown member", "echo", `{"decision":"allow","continue":true}`, hooks.KindOutput},
+		{"deny without a reason", "echo", `{"decision":"deny"}`, hooks.KindOutput},
+		{"deny with an input", "echo", `{"decision":"deny","reason":"no","input":{}}`, hooks.KindOutput},
 	}
-	for i, c := range cases {
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := hooks.New([]config.Hook{hook(config.HookPreTool, script(t, dir, "s"+strconv.Itoa(i), c.body))})
+			r := hooks.New([]config.Hook{helperHook(config.HookPreTool, c.mode, c.arg)})
 			d, err := r.PreTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{}`))
 			var herr *hooks.Error
 			require.ErrorAs(t, err, &herr)
@@ -181,7 +264,7 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 	}
 
 	t.Run("exit status and stderr are reported", func(t *testing.T) {
-		r := hooks.New([]config.Hook{hook(config.HookStop, script(t, dir, "exit3", `echo broken >&2; exit 3`))})
+		r := hooks.New([]config.Hook{helperHook(config.HookStop, "err-exit3")})
 		_, err := r.Stop(t.Context(), session(t), "end_turn")
 		var herr *hooks.Error
 		require.ErrorAs(t, err, &herr)
@@ -197,13 +280,12 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 		var herr *hooks.Error
 		require.ErrorAs(t, err, &herr)
 		require.Equal(t, hooks.KindStart, herr.Kind)
-		require.ErrorIs(t, err, os.ErrNotExist)
+		require.True(t, errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound), "unexpected error: %v", err)
 		require.Equal(t, hooks.Deny, d.Action)
 	})
 
 	t.Run("an input from a hook that is not pre_tool", func(t *testing.T) {
-		change := script(t, dir, "change", `echo '{"decision":"allow","input":{}}'`)
-		r := hooks.New([]config.Hook{hook(config.HookPostTool, change)})
+		r := hooks.New([]config.Hook{helperHook(config.HookPostTool, "echo", `{"decision":"allow","input":{}}`)})
 		d, err := r.PostTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{}`), transcript.OutcomeCompleted, nil)
 		var herr *hooks.Error
 		require.ErrorAs(t, err, &herr)
@@ -214,8 +296,7 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 	t.Run("output over the limit", func(t *testing.T) {
 		// A valid answer padded with spaces past the limit: cutting it
 		// off would leave something that still parses.
-		big := script(t, dir, "big", `printf '{"decision":"allow"}'; printf '%4096s' ''`)
-		h := hook(config.HookPreTool, big)
+		h := helperHook(config.HookPreTool, "big")
 		h.MaxOutputBytes = 64
 		d, err := hooks.New([]config.Hook{h}).PreTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{}`))
 		var herr *hooks.Error
@@ -228,11 +309,6 @@ func TestAFailedHookDeniesAndNeverAllows(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, hooks.Allow, d.Action)
 	})
-}
-
-// alive reports whether the process exists.
-func alive(pid int) bool {
-	return syscall.Kill(pid, 0) == nil
 }
 
 // waitForPID reads the pid a script wrote, once it has been written.
@@ -250,14 +326,10 @@ func waitForPID(t *testing.T, path string) int {
 	return pid
 }
 
-// The script starts a child that would outlive it and that holds its
-// output. Killing only the script would leave the child running.
-const spawnsChild = `sleep 600 & echo $! > "$1"; wait`
-
 func TestATimeoutKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
-	h := hook(config.HookPreTool, script(t, dir, "slow", spawnsChild), pidFile)
+	h := helperHook(config.HookPreTool, "spawn-hold", pidFile)
 	h.Timeout = 300 * time.Millisecond
 
 	start := time.Now()
@@ -269,13 +341,13 @@ func TestATimeoutKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	require.Less(t, time.Since(start), long/2)
 
 	child := waitForPID(t, pidFile)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }
 
 func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
-	r := hooks.New([]config.Hook{hook(config.HookStop, script(t, dir, "slow", spawnsChild), pidFile)})
+	r := hooks.New([]config.Hook{helperHook(config.HookStop, "spawn-hold", pidFile)})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	type outcome struct {
@@ -288,7 +360,7 @@ func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 		done <- outcome{d, err}
 	}()
 	child := waitForPID(t, pidFile)
-	require.True(t, alive(child))
+	require.True(t, ostest.Alive(child))
 	cancel()
 
 	got := <-done
@@ -297,7 +369,7 @@ func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 	require.Equal(t, hooks.KindCancelled, herr.Kind)
 	require.ErrorIs(t, got.err, context.Canceled)
 	require.Equal(t, hooks.Deny, got.d.Action)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }
 
 // A hook that answers and exits, but leaves a process holding its output,
@@ -305,8 +377,7 @@ func TestCancellingKillsTheWholeProcessGroupAndDenies(t *testing.T) {
 func TestAProcessLeftHoldingTheOutputIsATimeout(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
-	leaves := script(t, dir, "leaves", `sleep 600 & echo $! > "$1"; echo '{"decision":"allow"}'`)
-	h := hook(config.HookPreTool, leaves, pidFile)
+	h := helperHook(config.HookPreTool, "leave-holding", pidFile)
 	h.Timeout = 300 * time.Millisecond
 
 	d, err := hooks.New([]config.Hook{h}).PreTool(t.Context(), session(t), "c", "Bash", jsontext.Value(`{}`))
@@ -315,5 +386,5 @@ func TestAProcessLeftHoldingTheOutputIsATimeout(t *testing.T) {
 	require.Equal(t, hooks.KindTimeout, herr.Kind)
 	require.Equal(t, hooks.Deny, d.Action)
 	child := waitForPID(t, pidFile)
-	require.Eventually(t, func() bool { return !alive(child) }, long, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !ostest.Alive(child) }, long, 5*time.Millisecond)
 }

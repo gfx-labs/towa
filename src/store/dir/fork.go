@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 	"uuid"
 
 	"github.com/gfx-labs/towa/src/store"
@@ -28,23 +27,23 @@ func (s *Store) Fork(ctx context.Context, source uuid.UUID, meta store.Meta) err
 	return s.build(ctx, meta, func(building string) error {
 		// build holds the root lock first, as Delete does. Acquiring the
 		// source's log first would invert that order.
-		log, format, err := s.openLog(source, os.O_RDONLY, filelock.Shared)
+		h, err := s.openLog(source, os.O_RDONLY, filelock.Shared)
 		if err != nil {
 			return err
 		}
-		defer log.Close() //nolint:errcheck // Read only: closing drops the lock.
-		info, err := log.Stat()
+		defer h.Close() //nolint:errcheck // Read only: closing drops the lock.
+		info, err := h.file.Stat()
 		if err != nil {
 			return err
 		}
-		end, err := format.end(log, info.Size())
+		end, err := h.format.end(h.file, info.Size())
 		if err != nil {
 			return err
 		}
 		if end != info.Size() {
-			return &TornError{Path: log.Name(), Offset: end, Size: info.Size()}
+			return &TornError{Path: h.file.Name(), Offset: end, Size: info.Size()}
 		}
-		if err := s.copyFile(ctx, logPath(building, format), io.NewSectionReader(log, 0, end)); err != nil {
+		if err := s.copyFile(ctx, logPath(building, h.format), io.NewSectionReader(h.file, 0, end)); err != nil {
 			return err
 		}
 		return s.forkBlobs(ctx, filepath.Join(s.SessionDir(source), blobsName), filepath.Join(building, blobsName))
@@ -85,7 +84,7 @@ func (s *Store) forkBlobs(ctx context.Context, from, to string) error {
 			}
 			link = false
 		}
-		content, err := os.Open(src)
+		content, err := openRead(from, blob.Name())
 		if err != nil {
 			return err
 		}
@@ -95,13 +94,6 @@ func (s *Store) forkBlobs(ctx context.Context, from, to string) error {
 		}
 	}
 	return s.syncDir(to)
-}
-
-// cannotLink reports an error that says the file system will not link the
-// two names, whatever the file: they are on two file systems, or it has no
-// hard links.
-func cannotLink(err error) bool {
-	return errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP)
 }
 
 // copyFile creates path with content and makes it durable.

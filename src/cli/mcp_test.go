@@ -18,6 +18,7 @@ import (
 
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/mcp/mcptest"
 )
 
@@ -88,7 +89,7 @@ mcp:
 	require.Contains(t, out, "tracker: logged in")
 	info, err := os.Stat(file)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	ostest.RequirePerm(t, info, 0o600)
 	first, err := store.LoadMCP("tracker")
 	require.NoError(t, err)
 	require.Equal(t, protected.URL, first.ServerURL)

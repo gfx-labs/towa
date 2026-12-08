@@ -48,10 +48,10 @@ func OSHost() Host {
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
 		CloseStdio: func() error {
-			return errors.Join(os.Stdin.Close(), os.Stdout.Close())
+			return errors.Join(closeStdioFile(os.Stdin), closeStdioFile(os.Stdout))
 		},
 		Environ:   os.Environ(),
-		SystemDir: "/etc/towa",
+		SystemDir: config.DefaultSystemDir(),
 	}
 }
 
@@ -164,11 +164,11 @@ func sources(h Host) config.Sources {
 	src := config.Sources{
 		SystemDir: h.SystemDir,
 		Environ:   h.Environ,
-		Files:     filepath.SplitList(lookup(h.Environ, config.EnvFiles)),
+		Files:     filepath.SplitList(config.Getenv(h.Environ, config.EnvFiles)),
 	}
-	// The accounts that logins made. Without XDG_STATE_HOME and HOME there
-	// is no auth store, so there are none.
-	if lookup(h.Environ, "XDG_STATE_HOME") != "" || lookup(h.Environ, "HOME") != "" {
+	// The accounts that logins made. Without an auth state directory there
+	// are none.
+	if _, err := auth.StateDirEnv(h.Environ); err == nil {
 		src.StoredAccounts = func() (map[string]string, error) {
 			store, err := authStore(h)
 			if err != nil {
@@ -177,13 +177,9 @@ func sources(h Host) config.Sources {
 			return store.Accounts()
 		}
 	}
-	// The user's config directory, by the XDG rule. Without XDG_CONFIG_HOME
-	// and HOME there is no such directory, so that layer is empty.
-	if dir := lookup(h.Environ, "XDG_CONFIG_HOME"); dir != "" {
-		src.UserDir = filepath.Join(dir, "towa")
-	} else if home := lookup(h.Environ, "HOME"); home != "" {
-		src.UserDir = filepath.Join(home, ".config", "towa")
-	}
+	// The user's config directory, by the XDG rule (with Windows APPDATA
+	// fallback). Without one that layer is empty.
+	src.UserDir = config.UserConfigDir(h.Environ)
 	return src
 }
 
@@ -317,17 +313,6 @@ func (configCmd) Run(loaded *config.Loaded, h Host) error {
 		}
 	}
 	return w.Flush()
-}
-
-// lookup returns the value of name in environ, or "" when it is not set.
-func lookup(environ []string, name string) string {
-	value := ""
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
-			value = v
-		}
-	}
-	return value
 }
 
 // buildVersion is set by the linker in a build that has no module version

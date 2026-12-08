@@ -88,7 +88,7 @@ func renderJob(job *jobs.Job, run shell.Result, err error) (transcript.Outcome, 
 // is given, saying how much came before it. Trailing whitespace is left out
 // and not counted: it came after what is shown.
 func outputTail(tail string, size int64) string {
-	trimmed := strings.TrimRight(tail, " \t\r\n")
+	trimmed := strings.TrimRight(strings.ReplaceAll(tail, "\r\n", "\n"), " \t\r\n")
 	kept := lastUnits(trimmed, bashOutputCharacters)
 	if skipped := size - int64(len(tail)) + int64(len(trimmed)-len(kept)); skipped > 0 {
 		return fmt.Sprintf("[%d earlier bytes not shown]\n%s", skipped, kept)
@@ -134,7 +134,7 @@ func jobOutputTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set) tools
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 			var args jobArgs
 			if err := json.Unmarshal(call.Input, &args, json.RejectUnknownMembers(true)); err != nil {
-				return tools.TextResult(transcript.OutcomeFailed, "Invalid bash_output input: "+err.Error()), nil
+				return tools.TextResult(transcript.OutcomeFailed, fmt.Sprintf("Invalid %s input: %s", spec.Name, err)), nil
 			}
 			job, refusal := lookupJob(jobSet, args.JobID)
 			if job == nil {
@@ -196,7 +196,7 @@ func jobStopTool(spec provider.Tool, jobSet *jobs.Set) tools.Tool {
 				JobID string `json:"job_id"`
 			}
 			if err := json.Unmarshal(call.Input, &args, json.RejectUnknownMembers(true)); err != nil {
-				return tools.TextResult(transcript.OutcomeFailed, "Invalid bash_stop input: "+err.Error()), nil
+				return tools.TextResult(transcript.OutcomeFailed, fmt.Sprintf("Invalid %s input: %s", spec.Name, err)), nil
 			}
 			job, refusal := lookupJob(jobSet, args.JobID)
 			if job == nil {

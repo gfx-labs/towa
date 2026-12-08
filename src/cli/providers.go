@@ -89,7 +89,7 @@ func newCredentials(ctx context.Context, cfg config.Config, h Host, client *http
 	}
 	credentials, err := auth.NewSource(ctx, auth.Options{
 		Accounts: cfg.Accounts, Store: store, HTTPClient: client,
-		Getenv: func(name string) string { return lookup(h.Environ, name) }, Flows: auth.Flows(),
+		Getenv: func(name string) string { return config.Getenv(h.Environ, name) }, Flows: auth.Flows(),
 		RefreshMargin: margin, TokenTimeout: timeout,
 		Environ: h.Environ, KeyCommandTimeout: keyTimeout,
 	})

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -172,7 +173,7 @@ func userChunk(t *testing.T, text string) string {
 }
 
 func loadRequest(id, sessionID, cwd string) string {
-	return request(id, "session/load", `{"sessionId":"`+sessionID+`","cwd":"`+cwd+`","mcpServers":[]}`)
+	return request(id, "session/load", `{"sessionId":"`+sessionID+`","cwd":`+strconv.Quote(cwd)+`,"mcpServers":[]}`)
 }
 
 func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
@@ -223,10 +224,10 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 		initialize,
 		request(`1`, "session/status", `{"sessionId":"`+id+`"}`),
 		request(`2`, "session/list", `{}`),
-		request(`3`, "session/list", `{"cwd":"/elsewhere"}`),
-		loadRequest(`4`, id, "/elsewhere"),
-		loadRequest(`5`, uuid.NewV7().String(), "/work"),
-		loadRequest(`6`, "not-an-id", "/work"),
+		request(`3`, "session/list", `{"cwd":`+strconv.Quote(absTestPath("elsewhere"))+`}`),
+		loadRequest(`4`, id, absTestPath("elsewhere")),
+		loadRequest(`5`, uuid.NewV7().String(), workDir),
+		loadRequest(`6`, "not-an-id", workDir),
 		prompt(`7`, id, "too early"),
 	)
 	got, others = next.Await(`"init"`, `1`, `2`, `3`, `4`, `5`, `6`, `7`)
@@ -236,7 +237,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 	require.NoError(t, json.Unmarshal(got[`2`].Result, &listed))
 	require.Len(t, listed.Sessions, 1)
 	require.Equal(t, id, string(listed.Sessions[0].SessionId))
-	require.Equal(t, "/work", listed.Sessions[0].Cwd)
+	require.Equal(t, workDir, listed.Sessions[0].Cwd)
 	require.Equal(t, "Fix the parser", *listed.Sessions[0].Title)
 	require.Nil(t, listed.NextCursor)
 	require.JSONEq(t, `{"sessions":[]}`, string(got[`3`].Result))
@@ -246,7 +247,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 	// A stored session is not live until it is loaded or resumed.
 	require.Equal(t, acp.NewResourceNotFound(nil).Code, got[`7`].Error.Code)
 
-	next.Send(loadRequest(`8`, id, "/work"))
+	next.Send(loadRequest(`8`, id, workDir))
 	got, others = next.Await(`8`)
 	require.Nil(t, got[`8`].Error)
 	// The whole history in stored order, the turn before the compaction
@@ -270,7 +271,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 	require.Len(t, third, 4)
 
 	// Loading a session that is live here starts it again from the store.
-	next.Send(loadRequest(`11`, id, "/work"))
+	next.Send(loadRequest(`11`, id, workDir))
 	got, others = next.Await(`11`)
 	require.Nil(t, got[`11`].Error)
 	replayed, _ = shown(t, others)
@@ -281,7 +282,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 	got, _ = next.Await(`12`)
 	require.JSONEq(t, `{}`, string(got[`12`].Result))
 	for _, w := range []*acptest.Wire{next, first} {
-		w.Send(request(`13`, "session/list", `{}`), loadRequest(`14`, id, "/work"), request(`15`, "session/delete", `{"sessionId":"`+id+`"}`))
+		w.Send(request(`13`, "session/list", `{}`), loadRequest(`14`, id, workDir), request(`15`, "session/delete", `{"sessionId":"`+id+`"}`))
 		got, _ = w.Await(`13`, `14`, `15`)
 		require.JSONEq(t, `{"sessions":[]}`, string(got[`13`].Result))
 		require.Equal(t, acp.NewResourceNotFound(nil).Code, got[`14`].Error.Code)
@@ -342,7 +343,7 @@ func TestResumeTitleASavedSessionAndListInPages(t *testing.T) {
 	require.Equal(t, acp.NewInvalidParams(nil).Code, got[`4`].Error.Code)
 
 	// Resume replays nothing, and the session then takes a prompt.
-	next.Send(request(`5`, "session/resume", `{"sessionId":"`+ids[0]+`","cwd":"/work"}`))
+	next.Send(request(`5`, "session/resume", `{"sessionId":"`+ids[0]+`","cwd":`+workDirJSON+`}`))
 	got, others = next.Await(`5`)
 	require.Nil(t, got[`5`].Error)
 	replayed, rest := shown(t, others)
@@ -431,7 +432,7 @@ func TestTornSessionMovesToANewProcess(t *testing.T) {
 			fresh := startProcess(t, root)
 			fresh.call(`"init"`, initialize)
 			loaded, sent := fresh.call(`1`, request(`1`, method,
-				`{"sessionId":"`+id+`","cwd":"/work","mcpServers":[]}`))
+				`{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 			require.Nil(t, loaded.Error)
 			var response struct {
 				Meta struct {
@@ -471,7 +472,7 @@ func TestASessionIsOpenInOneProcessAtATime(t *testing.T) {
 	other := startProcess(t, root)
 	other.call(`"init"`, initialize)
 	for _, method := range []string{"session/load", "session/resume", "session/delete"} {
-		refused, _ := other.call(`1`, request(`1`, method, `{"sessionId":"`+id+`","cwd":"/work","mcpServers":[]}`))
+		refused, _ := other.call(`1`, request(`1`, method, `{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 		require.NotNil(t, refused.Error, method)
 		require.Equal(t, acp.NewInvalidRequest(nil).Code, refused.Error.Code, method)
 		data, ok := refused.Error.Data.(map[string]any)
@@ -481,7 +482,7 @@ func TestASessionIsOpenInOneProcessAtATime(t *testing.T) {
 
 	require.NoError(t, holder.cmd.Process.Kill())
 	require.Error(t, holder.cmd.Wait())
-	loaded, _ := other.call(`2`, request(`2`, "session/resume", `{"sessionId":"`+id+`","cwd":"/work","mcpServers":[]}`))
+	loaded, _ := other.call(`2`, request(`2`, "session/resume", `{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 	require.Nil(t, loaded.Error)
 	answer, _ := other.call(`3`, prompt(`3`, id, "after the holder died"))
 	require.JSONEq(t, endTurn, string(answer.Result))

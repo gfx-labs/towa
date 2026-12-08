@@ -21,6 +21,7 @@ import (
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/store/dir"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/core"
 	"github.com/gfx-labs/towa/src/tools/jobs"
@@ -35,12 +36,13 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	options.Store = st
 	host, err := session.NewHost(options)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 	w, _ := connect(t, host)
 	source := start(t, w)
 	w.Send(prompt(`1`, source, "source"))
 	_, sent := w.Await(`1`)
 	live, _ := shown(t, sent)
-	w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":"/fork","mcpServers":[]}`))
+	w.Send(request(`2`, "session/fork", `{"sessionId":"`+source+`","cwd":`+strconv.Quote(absTestPath("fork"))+`,"mcpServers":[]}`))
 	got, _ := w.Await(`2`)
 	require.Nil(t, got[`2`].Error)
 	var fork acp.UnstableForkSessionResponse
@@ -78,7 +80,7 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	got, _ = other.Await(`6`, `7`)
 	require.Nil(t, got[`6`].Error)
 	require.JSONEq(t, `{"status":"saved"}`, string(got[`7`].Result))
-	other.Send(loadRequest(`8`, id, "/fork"))
+	other.Send(loadRequest(`8`, id, absTestPath("fork")))
 	got, sent = other.Await(`8`)
 	require.Nil(t, got[`8`].Error)
 	replayed, _ := shown(t, sent)
@@ -118,10 +120,12 @@ func TestForkSettings(t *testing.T) {
 		for _, b := range blocks {
 			seen.blocks = append(seen.blocks, b.Text)
 		}
+		shellName, _, _ := ostest.ShellToolNames()
+		shellCmd := ostest.ShellCommand("printf done > marker", "[IO.File]::WriteAllText('marker', 'done')")
 		d := loop.Dispatcher{Tools: tools.Set{Tools: all}, Env: env, Permit: turn.Permit, Update: func(acp.SessionToolCallUpdate) {}, Logger: slog.New(slog.DiscardHandler)}
 		run := d.Run(ctx, []transcript.ToolCall{
 			{ID: "read", Name: "read", Input: []byte(`{"file_path":"notes.txt"}`)},
-			{ID: "exec", Name: "bash", Input: []byte(`{"command":"printf done > marker"}`)},
+			{ID: "exec", Name: shellName, Input: []byte(`{"command":` + strconv.Quote(shellCmd) + `}`)},
 		})
 		if run.Err != nil {
 			return loop.Result{}, run.Err
@@ -133,6 +137,7 @@ func TestForkSettings(t *testing.T) {
 	o.Store, o.Fork, o.Supports.SystemPrompt = st, loaded.Config.Fork, true
 	host, err := session.NewHost(o)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 	w, served := connect(t, host)
 	w.Send(initialize, request(`"new"`, "session/new", `{"cwd":`+strconv.Quote(cwd)+`,"mcpServers":[]}`))
 	got, _ := w.Await(`"init"`, `"new"`)

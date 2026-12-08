@@ -68,7 +68,7 @@ func (s *Store) LoadMCP(server string) (MCPTokens, error) {
 		return MCPTokens{}, err
 	}
 	var f mcpFile
-	err = readFile(path, &f)
+	err = readFile(path, "", false, &f)
 	if errors.Is(err, fs.ErrNotExist) {
 		return MCPTokens{}, fmt.Errorf("MCP server %q: %w", server, ErrNotLoggedIn)
 	}

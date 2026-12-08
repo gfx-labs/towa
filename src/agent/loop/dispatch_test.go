@@ -353,7 +353,7 @@ func TestCallsThatDoNotRunStillGetAResult(t *testing.T) {
 		call("rejected", "write", benchInput{Path: b.path("r"), Text: "r"}),
 		call("w1", "write", benchInput{Path: b.path("x"), Text: "1"}),
 		// The model wrote the object as a string, which repair undoes.
-		{ID: "repaired", Name: "write", Input: jsontext.Value(`"{\"path\":\"` + b.path("y") + `\",\"text\":\"2\"}"`)},
+		{ID: "repaired", Name: "write", Input: repairedInput(t, b.path("y"), "2")},
 		call("over", "write", benchInput{Path: b.path("z"), Text: "3"}),
 	})
 
@@ -373,6 +373,17 @@ func TestCallsThatDoNotRunStillGetAResult(t *testing.T) {
 	y, err := os.ReadFile(b.path("y"))
 	require.NoError(t, err)
 	assert.Equal(t, "2", string(y))
+}
+
+// repairedInput returns the tool input marshaled as a JSON string literal,
+// matching what a model emits before repair unwraps it.
+func repairedInput(t *testing.T, path, text string) jsontext.Value {
+	t.Helper()
+	inner, err := json.Marshal(benchInput{Path: path, Text: text})
+	require.NoError(t, err)
+	outer, err := json.Marshal(string(inner))
+	require.NoError(t, err)
+	return outer
 }
 
 func TestAFailedPermissionRequestStopsTheBatch(t *testing.T) {
@@ -398,8 +409,8 @@ func TestAFailedPermissionRequestStopsTheBatch(t *testing.T) {
 
 func TestToolHooksDenyAndChangeACall(t *testing.T) {
 	b := newBench(t)
-	answer := func(event, tool, json string) config.Hook {
-		return config.Hook{Event: event, Tools: []string{tool}, Command: []string{"/bin/sh", "-c", "cat >/dev/null; printf '%s' '" + json + "'"}, Timeout: 10 * time.Second}
+	answer := func(event, tool, answerJSON string) config.Hook {
+		return config.Hook{Event: event, Tools: []string{tool}, Command: loopHookCmd(answerJSON), Timeout: 10 * time.Second}
 	}
 	d := b.dispatcher(b.set())
 	d.Hooks = hooks.New([]config.Hook{

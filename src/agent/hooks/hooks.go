@@ -334,14 +334,13 @@ func execute(ctx context.Context, h config.Hook, cwd string, payload []byte) (st
 	cmd := exec.Command(h.Command[0], h.Command[1:]...) //nolint:gosec // the operator's configured command
 	cmd.Dir = cwd
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = child[0], child[1], child[2]
-	procgroup.Set(cmd)
-	startErr := cmd.Start()
+	group, startErr := procgroup.Start(cmd)
 	// The child has its own copies of these ends.
 	closeErr := closeAll(child[:])
 	if startErr != nil || closeErr != nil {
 		err := errors.Join(startErr, closeErr, closeAll(ours[:]))
 		if startErr == nil {
-			err = errors.Join(err, procgroup.Kill(cmd.Process.Pid), cmd.Wait())
+			err = errors.Join(err, group.Kill(), cmd.Wait(), group.Close())
 		}
 		return nil, nil, &Error{Kind: KindStart, Err: err}
 	}
@@ -372,6 +371,7 @@ func execute(ctx context.Context, h config.Hook, cwd string, payload []byte) (st
 	defer cancel()
 	select {
 	case <-exited:
+		_ = group.Close()
 		return stdout, stderr, exitFailure(waitErr)
 	case <-ctx.Done():
 	}
@@ -380,12 +380,13 @@ func execute(ctx context.Context, h config.Hook, cwd string, payload []byte) (st
 		failure = &Error{Kind: KindTimeout, Detail: "after " + h.Timeout.String()}
 	}
 	// Kill first, so nothing in the group writes after the close.
-	if err := procgroup.Kill(cmd.Process.Pid); err != nil {
+	if err := group.Kill(); err != nil {
 		failure.Err = errors.Join(failure.Err, err)
 	}
 	closeOurs()
 	// What Wait returns now is the kill we just sent, which Kind already says.
 	<-exited
+	_ = group.Close()
 	return stdout, stderr, failure
 }
 

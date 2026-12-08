@@ -196,27 +196,24 @@ func Run(ctx context.Context, env tools.Env, cfg config.Tools, in Input) (Result
 	if err != nil {
 		return Result{}, fmt.Errorf("shell: %w", err)
 	}
-	program := in.Program
-	if program == "" {
-		program = cfg.Shell.Program
+	program := resolveProgram(cfg.Shell.Program, in.Program)
+	cmd, cleanupCmd, err := prepareCommand(program, in)
+	if err != nil {
+		return Result{}, errors.Join(fmt.Errorf("shell: prepare %s: %w", program, err), read.Close(), write.Close())
 	}
-	args := []string{"-c", in.Command}
-	if in.Login {
-		args = append([]string{"-l"}, args...)
-	}
-	cmd := exec.Command(program, args...)
+	defer cleanupCmd()
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = write, write
-	procgroup.Set(cmd)
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	group, err := procgroup.Start(cmd)
+	if err != nil {
 		return Result{}, errors.Join(fmt.Errorf("shell: start %s: %w", program, err), read.Close(), write.Close())
 	}
 	res.Started = true
 	// The command holds its own copy. Ours has to go, or the read never
 	// ends.
 	if err := write.Close(); err != nil {
-		return Result{}, errors.Join(fmt.Errorf("shell: %w", err), procgroup.Kill(cmd.Process.Pid), cmd.Wait(), read.Close())
+		return Result{}, errors.Join(fmt.Errorf("shell: %w", err), group.Kill(), cmd.Wait(), group.Close(), read.Close())
 	}
 
 	out := &collector{limit: maxOutput, progress: env.Progress, output: in.Output}
@@ -235,10 +232,10 @@ func Run(ctx context.Context, env tools.Env, cfg config.Tools, in Input) (Result
 		res.End = EndExited
 	case <-timer.C:
 		res.End = EndTimedOut
-		res.StopSignal, waitErr, killErr = stop(cmd.Process.Pid, exited, in.TimeoutGrace)
+		res.StopSignal, waitErr, killErr = stop(group, exited, in.TimeoutGrace)
 	case <-ctx.Done():
 		res.End = EndCancelled
-		res.StopSignal, waitErr, killErr = stop(cmd.Process.Pid, exited, in.CancelGrace)
+		res.StopSignal, waitErr, killErr = stop(group, exited, in.CancelGrace)
 	}
 	res.Duration = time.Since(start)
 
@@ -259,6 +256,9 @@ func Run(ctx context.Context, env tools.Env, cfg config.Tools, in Input) (Result
 			readErr = err
 		}
 		readErr = errors.Join(readErr, closeErr)
+	}
+	if closeErr := group.Close(); closeErr != nil && killErr == nil {
+		killErr = closeErr
 	}
 	res.Output, res.Tail, res.DroppedBytes = out.result()
 	res.ProgressErr = out.progressErr
@@ -281,16 +281,22 @@ func Run(ctx context.Context, env tools.Env, cfg config.Tools, in Input) (Result
 	return res, nil
 }
 
-// stop ends the process group that pid leads and waits for the command. It
-// returns the name of the signal that stopped the command.
-func stop(pid int, exited <-chan error, grace time.Duration) (signal string, waitErr, killErr error) {
+// stop ends the process group and waits for the command. It returns the name
+// of the signal that stopped the command.
+func stop(group *procgroup.Group, exited <-chan error, grace time.Duration) (signal string, waitErr, killErr error) {
 	if grace == 0 {
-		killErr = procgroup.Kill(pid)
+		killErr = group.Kill()
 		return syscall.SIGKILL.String(), <-exited, killErr
 	}
-	if err := procgroup.Terminate(pid); err != nil {
-		// The polite signal could not be sent. The group is still killed.
-		killErr = errors.Join(err, procgroup.Kill(pid))
+	if err := group.Terminate(); err != nil {
+		if errors.Is(err, errors.ErrUnsupported) {
+			// No polite termination mechanism on this host (for example, a
+			// headless Windows process): kill the group directly.
+			killErr = group.Kill()
+		} else {
+			// The polite signal could not be sent. The group is still killed.
+			killErr = errors.Join(err, group.Kill())
+		}
 		return syscall.SIGKILL.String(), <-exited, killErr
 	}
 	timer := time.NewTimer(grace)
@@ -298,13 +304,10 @@ func stop(pid int, exited <-chan error, grace time.Duration) (signal string, wai
 	select {
 	case waitErr = <-exited:
 		// The command is gone. What it started may have ignored the signal
-		// and is still in the group. By now the command has been waited
-		// for, so its process id is free: the kill reaches another group
-		// only if the kernel gave the id out again and that process made
-		// itself a group leader in the time between.
-		return syscall.SIGTERM.String(), waitErr, procgroup.Kill(pid)
+		// and is still in the group.
+		return syscall.SIGTERM.String(), waitErr, group.Kill()
 	case <-timer.C:
-		killErr = procgroup.Kill(pid)
+		killErr = group.Kill()
 		return syscall.SIGKILL.String(), <-exited, killErr
 	}
 }

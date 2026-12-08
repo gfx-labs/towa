@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/tools/patch"
 	"github.com/stretchr/testify/require"
@@ -62,7 +63,7 @@ func TestMoveToSource(t *testing.T) {
 		{"dot", func(*testing.T, string) string { return "./file.txt" }},
 		{"absolute", func(_ *testing.T, dir string) string { return filepath.Join(dir, "file.txt") }},
 		{"symlink", func(t *testing.T, dir string) string {
-			require.NoError(t, os.Symlink("file.txt", filepath.Join(dir, "link.txt")))
+			ostest.Symlink(t, "file.txt", filepath.Join(dir, "link.txt"))
 			return "link.txt"
 		}},
 		{"case", func(t *testing.T, dir string) string {

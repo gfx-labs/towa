@@ -17,12 +17,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"uuid"
 
 	"github.com/gfx-labs/towa/src/store"
@@ -192,7 +192,7 @@ func (s *Store) build(ctx context.Context, meta store.Meta, fill func(building s
 		return err
 	}
 	// The lock tells Sweep that the directory is in use.
-	held, err := lockDir(building)
+	held, err := lockDir(s.root, building)
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(building))
 	}
@@ -220,18 +220,6 @@ func (s *Store) build(ctx context.Context, meta store.Meta, fill func(building s
 		return errors.Join(err, os.RemoveAll(building))
 	}
 	return nil
-}
-
-// lockDir takes an exclusive lock on a directory without waiting.
-func lockDir(path string) (*os.File, error) {
-	d, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := filelock.TryLock(d, filelock.Exclusive); err != nil {
-		return nil, errors.Join(err, d.Close())
-	}
-	return d, nil
 }
 
 // Sweep removes what a crash during Create, Fork or Delete left under the
@@ -264,7 +252,7 @@ func (s *Store) Sweep(ctx context.Context) (int, error) {
 			continue
 		}
 		path := filepath.Join(s.root, name.Name())
-		held, err := lockDir(path)
+		held, err := lockDir(s.root, path)
 		if errors.Is(err, filelock.ErrHeld) || errors.Is(err, fs.ErrNotExist) {
 			// In use, or finished since the root was read.
 			continue
@@ -284,17 +272,24 @@ func (s *Store) Sweep(ctx context.Context) (int, error) {
 // leftover reports whether name is one build or Delete gives a directory
 // while it works on it.
 func leftover(name string) bool {
+	_, ok := parseLeftover(name)
+	return ok
+}
+
+func parseLeftover(name string) (uuid.UUID, bool) {
 	rest, hidden := strings.CutPrefix(name, ".")
 	if !hidden {
-		return false
+		return uuid.UUID{}, false
 	}
 	for _, suffix := range []string{creatingSuffix, deletingSuffix} {
-		if id, ok := strings.CutSuffix(rest, suffix); ok {
-			parsed, err := uuid.Parse(id)
-			return err == nil && parsed.String() == id
+		if idStr, ok := strings.CutSuffix(rest, suffix); ok {
+			parsed, err := uuid.Parse(idStr)
+			if err == nil && parsed.String() == idStr {
+				return parsed, true
+			}
 		}
 	}
-	return false
+	return uuid.UUID{}, false
 }
 
 // SetMeta replaces the Title, Model, Mode, Dirs, Archived and State of a
@@ -303,11 +298,11 @@ func (s *Store) SetMeta(ctx context.Context, meta store.Meta) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	log, _, err := s.openLog(meta.ID, os.O_RDONLY, filelock.Exclusive)
+	h, err := s.openLog(meta.ID, os.O_RDONLY, filelock.Exclusive)
 	if err != nil {
 		return err
 	}
-	defer log.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
+	defer h.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
 	stored, err := s.readMeta(meta.ID)
 	if err != nil {
 		return err
@@ -339,14 +334,14 @@ func (s *Store) Delete(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	defer leased.Close() //nolint:errcheck // Closing drops the lease, and the file is removed with the directory.
+	defer func() { _ = leased.Close() }()
 	// The lock is held until the files are gone, so that a call waiting
-	// for it finds a log with no name and reports the session as not found.
-	log, _, err := s.openLog(id, os.O_RDONLY, filelock.Exclusive)
+	// for it finds the session gone and reports it as not found.
+	lock, err := s.lockForDelete(id)
 	if err != nil {
 		return err
 	}
-	defer log.Close() //nolint:errcheck // Read only: closing drops the lock and cannot lose data.
+	defer lock.Close() //nolint:errcheck // Closing drops the lock after the session is gone.
 	// Renamed first, so that a crash cannot leave half a session under its
 	// id.
 	doomed := filepath.Join(s.root, "."+id.String()+deletingSuffix)
@@ -355,7 +350,7 @@ func (s *Store) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	// Locked before it has its hidden name, so that Sweep never finds it
 	// without its lock.
-	held, err := lockDir(s.SessionDir(id))
+	held, err := lockDir(s.root, s.SessionDir(id))
 	if err != nil {
 		return err
 	}
@@ -366,17 +361,26 @@ func (s *Store) Delete(ctx context.Context, id uuid.UUID) error {
 	if err := s.syncDir(s.root); err != nil {
 		return err
 	}
-	return os.RemoveAll(doomed)
+	if err := os.RemoveAll(doomed); err != nil {
+		return err
+	}
+	leased.unlink = true
+	return nil
 }
 
 // readMeta reads meta.json. The caller holds the session's lock.
 func (s *Store) readMeta(id uuid.UUID) (store.Meta, error) {
-	path := filepath.Join(s.SessionDir(id), metaName)
-	data, err := os.ReadFile(path)
+	dir := s.SessionDir(id)
+	path := filepath.Join(dir, metaName)
+	f, err := openRead(dir, metaName)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return store.Meta{}, &CorruptError{Path: path, Err: err}
 		}
+		return store.Meta{}, err
+	}
+	data, readErr := io.ReadAll(f)
+	if err := errors.Join(readErr, f.Close()); err != nil {
 		return store.Meta{}, err
 	}
 	var meta store.Meta
@@ -387,48 +391,6 @@ func (s *Store) readMeta(id uuid.UUID) (store.Meta, error) {
 		return store.Meta{}, &CorruptError{Path: path, Err: fmt.Errorf("it describes session %s", meta.ID)}
 	}
 	return meta, nil
-}
-
-// openLog opens a session's log, whichever format it is in, and takes a
-// lock on it, which closing the file drops. The log is the lock for the
-// whole session directory.
-func (s *Store) openLog(id uuid.UUID, flag int, lock filelock.Mode) (*os.File, logFormat, error) {
-	dir := s.SessionDir(id)
-	var f *os.File
-	var format logFormat
-	for _, candidate := range s.formats {
-		opened, err := os.OpenFile(logPath(dir, candidate), flag, 0)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, nil, closeAfter(err, f)
-		}
-		if f != nil {
-			err := &CorruptError{Path: dir, Err: errors.New("the session has a log in two formats")}
-			return nil, nil, closeAfter(closeAfter(err, f), opened)
-		}
-		f, format = opened, candidate
-	}
-	if f == nil {
-		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, fmt.Errorf("%w: %s", store.ErrNotFound, id)
-		}
-		return nil, nil, &CorruptError{Path: dir, Err: errors.New("the session has no log")}
-	}
-	if err := filelock.Lock(f, lock); err != nil {
-		return nil, nil, closeAfter(fmt.Errorf("store/dir: lock %s: %w", f.Name(), err), f)
-	}
-	// Delete holds the lock until the files are gone, so a log with no name
-	// left belongs to a session that was deleted while this call waited.
-	info, err := f.Stat()
-	if err != nil {
-		return nil, nil, closeAfter(err, f)
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink == 0 {
-		return nil, nil, closeAfter(fmt.Errorf("%w: %s", store.ErrNotFound, id), f)
-	}
-	return f, format, nil
 }
 
 // closeAfter closes f, which may be nil, on the way out with err.
@@ -481,21 +443,6 @@ func (s *Store) replaceFile(dir, name string, data []byte) error {
 		return err
 	}
 	return s.syncDir(dir)
-}
-
-// syncDir makes the names in a directory durable.
-func (s *Store) syncDir(path string) error {
-	if s.noSync {
-		return nil
-	}
-	d, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	if err := s.sync(d); err != nil {
-		return errors.Join(err, d.Close())
-	}
-	return d.Close()
 }
 
 // mkdir makes every missing directory in path and syncs its parent's new

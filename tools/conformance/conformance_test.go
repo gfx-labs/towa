@@ -205,7 +205,8 @@ func TestWire(t *testing.T) {
 		ValueId: &acp.SetSessionConfigOptionValueId{SessionId: session.SessionId, ConfigId: "mode", Value: "auto"},
 	})
 	require.NoError(t, err)
-	listed, err := conn.ListSessions(ctx, acp.ListSessionsRequest{Cwd: new("/towa-conformance-no-such-cwd")})
+	noSuchCwd := absPath("towa-conformance-no-such-cwd")
+	listed, err := conn.ListSessions(ctx, acp.ListSessionsRequest{Cwd: new(noSuchCwd)})
 	require.NoError(t, err)
 	require.Empty(t, listed.Sessions)
 	_, err = conn.NewSession(ctx, acp.NewSessionRequest{})

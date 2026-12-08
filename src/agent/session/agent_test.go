@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -20,11 +21,21 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
+)
+
+func absTestPath(elems ...string) string {
+	return ostest.AbsPath(elems...)
+}
+
+var (
+	workDir     = absTestPath("work")
+	workDirJSON = strconv.Quote(workDir)
+	newSession  = `{"jsonrpc":"2.0","id":"new","method":"session/new","params":{"cwd":` + workDirJSON + `,"mcpServers":[]}}`
 )
 
 const (
 	initialize = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1}}`
-	newSession = `{"jsonrpc":"2.0","id":"new","method":"session/new","params":{"cwd":"/work","mcpServers":[]}}`
 	cancelled  = `{"stopReason":"cancelled"}`
 	endTurn    = `{"stopReason":"end_turn"}`
 )
@@ -77,6 +88,8 @@ func serveWith(t *testing.T, turn session.TurnFunc, adjust func(*session.Options
 	t.Cleanup(func() {
 		w.Close()
 		<-served
+		require.NoError(t, agent.Close(context.Background()))
+		require.NoError(t, host.Close(context.Background()))
 	})
 	return w
 }
@@ -214,7 +227,7 @@ func TestRejectedRequests(t *testing.T) {
 		},
 		{
 			"MCP servers on an agent without MCP support", true,
-			`{"jsonrpc":"2.0","id":"new","method":"session/new","params":{"cwd":"/work","mcpServers":[{"name":"fs","command":"/bin/mcp","args":[],"env":[]}]}}`,
+			`{"jsonrpc":"2.0","id":"new","method":"session/new","params":{"cwd":` + workDirJSON + `,"mcpServers":[{"name":"fs","command":"/bin/mcp","args":[],"env":[]}]}}`,
 			acp.NewInvalidParams(nil).Code,
 		},
 	}

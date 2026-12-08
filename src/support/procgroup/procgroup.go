@@ -1,30 +1,40 @@
 // Package procgroup starts a command as the leader of its own process group
-// and signals the whole group, so that a command and everything it started
-// can be stopped together.
+// (or Windows job object) and signals the whole group, so that a command and
+// everything it started can be stopped together.
 package procgroup
 
-import (
-	"os/exec"
-	"syscall"
-)
+import "os/exec"
 
-// Set makes cmd the leader of a new process group when it starts.
-func Set(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+// Start configures cmd to lead a new process group (or Windows job object) and
+// starts it. Close must be called once Wait returns.
+func Start(cmd *exec.Cmd) (*Group, error) {
+	return startGroup(cmd)
 }
 
-// Kill kills every process in the group that pid leads.
-func Kill(pid int) error { return Signal(pid, syscall.SIGKILL) }
-
-// Terminate asks every process in the group that pid leads to end.
-func Terminate(pid int) error { return Signal(pid, syscall.SIGTERM) }
-
-// Signal sends sig to every process in the group that pid leads. A group
-// with nobody left in it is not an error.
-func Signal(pid int, sig syscall.Signal) error {
-	err := syscall.Kill(-pid, sig)
-	if gone(err) {
+// Terminate asks every process in the group to end politely. It returns
+// errors.ErrUnsupported when the host cannot deliver a polite signal without a
+// console, and nil when no process remains in the group.
+func (g *Group) Terminate() error {
+	if g == nil {
 		return nil
 	}
-	return err
+	return g.terminate()
+}
+
+// Kill forcefully stops every process in the group. A group with nobody left in
+// it is not an error.
+func (g *Group) Kill() error {
+	if g == nil {
+		return nil
+	}
+	return g.kill()
+}
+
+// Close releases operating system handles held for the group. Call it only
+// after Wait has returned.
+func (g *Group) Close() error {
+	if g == nil {
+		return nil
+	}
+	return g.close()
 }

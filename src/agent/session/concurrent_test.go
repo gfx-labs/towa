@@ -45,7 +45,7 @@ func TestDrainingOwnerStaysVisibleAfterCallerCancellation(t *testing.T) {
 			case "disconnect":
 				first.Close()
 			case "cancelled load":
-				second.Send(loadRequest(`2`, id, "/work"))
+				second.Send(loadRequest(`2`, id, workDir))
 			}
 			<-cancelledTurn
 			if operation == "cancelled load" {
@@ -68,7 +68,7 @@ func TestDrainingOwnerStaysVisibleAfterCallerCancellation(t *testing.T) {
 			if operation == "cancelled load" {
 				first.Await(`1`)
 			}
-			second.Send(loadRequest(`4`, id, "/work"))
+			second.Send(loadRequest(`4`, id, workDir))
 			got, _ = second.Await(`4`)
 			require.Nil(t, got[`4`].Error)
 			require.NoError(t, host.Close(t.Context()))
@@ -94,7 +94,7 @@ func TestUnarchiveRetainsConcurrentAcknowledgedConfig(t *testing.T) {
 	for _, mode := range []string{"ask", "auto", "ask", "auto", "ask", "auto"} {
 		first.Send(request(`1`, "session/archive", `{"sessionId":"`+id+`"}`))
 		first.Await(`1`)
-		first.Send(loadRequest(`2`, id, "/work"))
+		first.Send(loadRequest(`2`, id, workDir))
 		first.Await(`2`)
 		set := request(`3`, "session/set_mode", `{"sessionId":"`+id+`","modeId":"`+mode+`"}`)
 		unarchive := request(`4`, "session/unarchive", `{"sessionId":"`+id+`"}`)
@@ -115,7 +115,7 @@ func TestUnarchiveRetainsConcurrentAcknowledgedConfig(t *testing.T) {
 		require.Equal(t, mode, metas[0].Mode)
 		require.False(t, metas[0].Archived)
 	}
-	second.Send(loadRequest(`5`, id, "/work"))
+	second.Send(loadRequest(`5`, id, workDir))
 	got, _ := second.Await(`5`)
 	require.Nil(t, got[`5`].Error)
 	var loaded acp.LoadSessionResponse

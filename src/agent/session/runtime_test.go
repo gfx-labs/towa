@@ -72,7 +72,7 @@ func TestSessionOwnsRuntimeUntilItsTurnStops(t *testing.T) {
 					second = first
 				}
 				if end == "session/load" || end == "session/resume" {
-					line = request(`2`, end, `{"sessionId":"`+id+`","cwd":"/work","mcpServers":[]}`)
+					line = request(`2`, end, `{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`)
 				}
 				second.Send(line)
 				if second == first {
@@ -144,7 +144,7 @@ func TestHostCloseCancelsRuntimeAcquisition(t *testing.T) {
 	<-closed
 	got, _ := w.Await(`"new"`)
 	require.NotNil(t, got[`"new"`].Error)
-	w.Send(request(`1`, "session/new", `{"cwd":"/work","mcpServers":[]}`))
+	w.Send(request(`1`, "session/new", `{"cwd":`+workDirJSON+`,"mcpServers":[]}`))
 	got, _ = w.Await(`1`)
 	require.NotNil(t, got[`1`].Error)
 }
@@ -175,7 +175,7 @@ func TestSessionWithFailedRuntimeCloseCanBeLoadedAgain(t *testing.T) {
 				require.NotNil(t, got[`1`].Error)
 			}
 			second, _ := connect(t, host)
-			second.Send(initialize, request(`1`, "session/status", `{"sessionId":"`+id+`"}`), loadRequest(`2`, id, "/work"))
+			second.Send(initialize, request(`1`, "session/status", `{"sessionId":"`+id+`"}`), loadRequest(`2`, id, workDir))
 			got, _ := second.Await(`"init"`, `1`, `2`)
 			require.JSONEq(t, `{"status":"saved"}`, string(got[`1`].Result))
 			require.Nil(t, got[`2`].Error)

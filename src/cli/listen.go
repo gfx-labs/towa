@@ -90,7 +90,7 @@ func serveListeners(ctx context.Context, cfg config.Listen, host *session.Host, 
 				continue
 			}
 			stopped := ctx.Err() != nil && (errors.Is(err, context.Cause(ctx)) ||
-				errors.Is(err, net.ErrClosed) || errors.Is(err, fs.ErrClosed) || errors.Is(err, io.ErrClosedPipe))
+				errors.Is(err, net.ErrClosed) || errors.Is(err, fs.ErrClosed) || errors.Is(err, io.ErrClosedPipe) || isStdioAbort(err))
 			if err != nil && !stopped {
 				result = errors.Join(result, err)
 			}

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 )
 
 // Store configures where sessions are kept. src/store/dir reads it.
@@ -52,25 +51,8 @@ func (s Store) Dir(environ []string) (string, error) {
 	if s.Root != "" {
 		return s.Root, nil
 	}
-	state := storeEnv(environ, "XDG_STATE_HOME")
-	if !filepath.IsAbs(state) {
-		home := storeEnv(environ, "HOME")
-		if !filepath.IsAbs(home) {
-			return "", errors.New("store.root is not set, and neither XDG_STATE_HOME nor HOME is an absolute path to derive it from")
-		}
-		state = filepath.Join(home, ".local", "state")
+	if dir := UserStateDir(environ, true); dir != "" {
+		return filepath.Join(dir, "sessions"), nil
 	}
-	return filepath.Join(state, "towa", "sessions"), nil
-}
-
-// storeEnv returns the value of name in environ, or "" when it is not set.
-// The last assignment wins, as it does for a process.
-func storeEnv(environ []string, name string) string {
-	value := ""
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
-			value = v
-		}
-	}
-	return value
+	return "", errors.New("store.root is not set, and neither XDG_STATE_HOME nor HOME is an absolute path to derive it from")
 }

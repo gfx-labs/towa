@@ -35,7 +35,6 @@ func (t *stdioTransport) Connect(context.Context) (sdk.Connection, error) {
 	cmd := exec.Command(t.server.Command, t.server.Args...)
 	cmd.Dir = t.dir
 	cmd.Env = append(os.Environ(), t.server.Env...)
-	procgroup.Set(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -48,11 +47,12 @@ func (t *stdioTransport) Connect(context.Context) (sdk.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	group, err := procgroup.Start(cmd)
+	if err != nil {
 		return nil, fmt.Errorf("start %q: %w", t.server.Command, err)
 	}
 	p := &process{
-		cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, grace: t.grace,
+		cmd: cmd, group: group, stdin: stdin, stdout: stdout, stderr: stderr, grace: t.grace,
 		exited: make(chan struct{}), gone: make(chan struct{}),
 	}
 	p.reader = &watchedReader{p: p}
@@ -84,6 +84,7 @@ func (t *stdioTransport) Connect(context.Context) (sdk.Connection, error) {
 		// The exit status says nothing useful: a server killed here exits
 		// with a signal.
 		_ = cmd.Wait()
+		_ = p.group.Close()
 		close(p.exited)
 	}()
 	transport := &sdk.IOTransport{Reader: p.reader, Writer: closer{Writer: stdin, close: p.shutdown}}
@@ -93,6 +94,7 @@ func (t *stdioTransport) Connect(context.Context) (sdk.Connection, error) {
 // process is a running stdio server.
 type process struct {
 	cmd    *exec.Cmd
+	group  *procgroup.Group
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
 	stderr io.Closer
@@ -138,8 +140,7 @@ func (p *process) shutdown() error {
 		if p.waitFor(p.exited) {
 			return
 		}
-		_ = procgroup.Terminate(p.cmd.Process.Pid)
-		if p.waitFor(p.exited) {
+		if err := p.group.Terminate(); err == nil && p.waitFor(p.exited) {
 			return
 		}
 		p.killGroup()
@@ -163,7 +164,7 @@ func (p *process) waitFor(done <-chan struct{}) bool {
 // killGroup kills the server and every process still in its group. A group
 // that is already gone is not an error.
 func (p *process) killGroup() {
-	_ = procgroup.Kill(p.cmd.Process.Pid)
+	_ = p.group.Kill()
 }
 
 // closePipes closes our ends of stdout and stderr, which ends the reads of

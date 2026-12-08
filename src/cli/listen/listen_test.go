@@ -26,6 +26,7 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/cli/listen"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/support/ostest"
 )
 
 // timeout bounds waits in these tests so a broken connection cannot hang them.
@@ -147,7 +148,7 @@ func dialUnix(t *testing.T, path string) net.Conn {
 
 func unixConfig(t *testing.T) config.Listen {
 	t.Helper()
-	return config.Listen{Unix: config.ListenUnix{Path: filepath.Join(t.TempDir(), "acp.sock"), Mode: "0600"}}
+	return config.Listen{Unix: config.ListenUnix{Path: filepath.Join(ostest.ShortTempDir(t, "towa-ln-"), "s.sock"), Mode: "0600"}}
 }
 
 // authority is a certificate authority made for one test.
@@ -235,7 +236,7 @@ func TestTwoClientsShareOneUnixSocket(t *testing.T) {
 
 	info, err := os.Lstat(cfg.Unix.Path)
 	require.NoError(t, err)
-	require.Equal(t, fs.ModeSocket|0o660, info.Mode())
+	ostest.RequireSocketMode(t, info, 0o660)
 
 	// Both are connected before either asks, and they ask in turn, so each
 	// connection is shown to be served while the other is open.

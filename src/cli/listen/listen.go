@@ -15,7 +15,6 @@ import (
 	"net"
 	"os"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gfx-labs/towa/src/config"
@@ -135,7 +134,7 @@ func (l *Listeners) openUnix(ctx context.Context, cfg config.ListenUnix) (net.Li
 	// The file has the mode the umask gave it until here. A connection made
 	// in between is in the queue and would be served, so the mode is set
 	// before the first Accept and the directory is what keeps others out.
-	if err := os.Chmod(cfg.Path, mode); err != nil {
+	if err := chmodSocket(cfg.Path, mode); err != nil {
 		l.open = append(l.open, listener{Listener: ln})
 		return nil, fmt.Errorf("listen: unix: %w", err)
 	}
@@ -159,7 +158,7 @@ func removeStale(ctx context.Context, path string) error {
 	}
 	// Only a refusal shows that nothing listens. Any other failure, such as
 	// a full queue or no permission, leaves the file alone.
-	if !errors.Is(err, syscall.ECONNREFUSED) {
+	if !isConnRefused(err) {
 		return fmt.Errorf("listen: unix: cannot tell whether %s is in use: %w", path, err)
 	}
 	if err := os.Remove(path); err != nil {
