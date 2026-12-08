@@ -60,8 +60,8 @@ jobs:
             # The runner workspace is setgid, and extracting a setgid
             # directory fails with EPERM where setgid is restricted
             # (systemd RestrictSUIDSGID, which mise installs hit).
-            tar -C dist --mode=g-s --owner=0 --group=0 --numeric-owner \
-              -czf "dist/$name.tar.gz" "$name"
+            tar -C "dist/$name" --mode=g-s --owner=0 --group=0 --numeric-owner \
+              -czf "dist/$name.tar.gz" towa LICENSE README.md
           done
           (cd dist && sha256sum ./*.tar.gz | sed 's| \./| |' > checksums.txt)
           gh release upload "$TAG" dist/*.tar.gz dist/checksums.txt
@@ -97,7 +97,7 @@ jobs:
               -ldflags "-s -w -X github.com/gfx-labs/towa/src/cli.buildVersion=$TAG" \
               -o "dist/$name/towa" ./cmd/towa
             cp LICENSE README.md "dist/$name/"
-            tar -C dist -czf "dist/$name.tar.gz" "$name"
+            tar -C "dist/$name" -czf "dist/$name.tar.gz" towa LICENSE README.md
           done
           dist/towa_${TAG#v}_darwin_arm64/towa --version
           gh release download "$TAG" -p checksums.txt -D dist
@@ -133,7 +133,7 @@ jobs:
               -ldflags "-s -w -X github.com/gfx-labs/towa/src/cli.buildVersion=$TAG" \
               -o "dist/$name/towa.exe" ./cmd/towa
             cp LICENSE README.md "dist/$name/"
-            (cd dist && 7z a -tzip "$name.zip" "$name")
+            (cd "dist/$name" && 7z a -tzip "../$name.zip" towa.exe LICENSE README.md)
           done
           ./dist/towa_${TAG#v}_windows_amd64/towa.exe --version
           gh release download "$TAG" -p checksums.txt -D dist
