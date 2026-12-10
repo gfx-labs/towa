@@ -32,7 +32,7 @@ func Batch(cfg config.ToolsBatch, dispatcher func(context.Context) (batch.Dispat
 	schema, err := json.Marshal(map[string]any{"type": "object", "required": []string{"tool_calls"}, "properties": map[string]any{
 		"intent":     map[string]any{"type": "string"},
 		"tool_calls": map[string]any{"type": "array", "minItems": 1, "maxItems": cfg.MaxCalls, "items": map[string]any{"type": "object", "required": []string{"tool"}, "properties": map[string]any{"tool": map[string]any{"type": "string"}}, "additionalProperties": true}},
-	}})
+	}}, json.Deterministic(true))
 	if err != nil {
 		return tools.Tool{}, err
 	}

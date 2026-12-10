@@ -296,3 +296,16 @@ func TestBatchEntriesInTheFunctionsNamespaceRunAndTheirJobsEndUnderTheBatch(t *t
 	require.Contains(t, report, "hello")
 	require.NotContains(t, report, "not shown", "the trailing newlines came after the output shown")
 }
+
+// Rebuilding the batch tool across turns must emit the exact same schema bytes
+// so prompt caches and toolset schema caches are not invalidated.
+func TestBatchInputSchemaIsDeterministic(t *testing.T) {
+	cfg := config.ToolsBatch{Enabled: true, MaxCalls: 10}
+	first, err := extras.Batch(cfg, loop.BatchDispatcher)
+	require.NoError(t, err)
+	for range 16 {
+		next, err := extras.Batch(cfg, loop.BatchDispatcher)
+		require.NoError(t, err)
+		require.Equal(t, string(first.Spec.InputSchema), string(next.Spec.InputSchema))
+	}
+}
