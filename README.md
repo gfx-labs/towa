@@ -77,9 +77,16 @@ The effective settings are saved with the fork and survive load and resume. A fo
 uses current defaults and its own overrides. A client `systemPrompt` still applies in its
 requested mode, and the fork block comes after all other system blocks.
 
+`dropTurns` leaves the source's last turns out of the fork, which rewinds the conversation
+without changing the source. A turn starts at a prompt the client sent; messages towa writes
+during a turn, such as a report of ended background commands, belong to that turn and are not
+shown on load. `"dropTurns": 2` keeps everything before the second-to-last prompt. At least
+one turn must stay, and files the dropped turns changed are not restored.
+
 Clients can detect support in the `initialize` result at
-`agentCapabilities.sessionCapabilities.fork._meta.towa.fork`. The fields `prompt` and
-`readOnly` are both `true` to indicate support, not to report the configured defaults.
+`agentCapabilities.sessionCapabilities.fork._meta.towa.fork`. The fields `prompt`,
+`readOnly` and `dropTurns` are all `true` to indicate support, not to report the configured
+defaults.
 
 ## funny numbers
 

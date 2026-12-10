@@ -39,7 +39,7 @@ func TestForkCopiesBlobsAcrossFilesystems(t *testing.T) {
 	}
 	require.NoError(t, os.Symlink(source.SessionDir(sess.meta.ID), dest.SessionDir(sess.meta.ID)))
 	meta := store.Meta{ID: uuid.NewV7(), Cwd: "/work/fork", Created: sess.now, Updated: sess.now}
-	require.NoError(t, dest.Fork(t.Context(), sess.meta.ID, meta))
+	require.NoError(t, dest.Fork(t.Context(), sess.meta.ID, meta, 0))
 	srcBlob := filepath.Join(source.SessionDir(sess.meta.ID), "blobs", ref.Hash[len("sha256:"):])
 	dstBlob := filepath.Join(dest.SessionDir(meta.ID), "blobs", ref.Hash[len("sha256:"):])
 	srcInfo, err := os.Stat(srcBlob)

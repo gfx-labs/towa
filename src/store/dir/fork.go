@@ -3,24 +3,32 @@ package dir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"uuid"
 
+	"github.com/valyala/bytebufferpool"
+
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/support/filelock"
+	"github.com/gfx-labs/towa/src/transcript"
 )
 
-// Fork creates the session meta describes with source's history and stored
-// content. The new session has the log format of its source.
+// Fork creates the session meta describes with source's history, or its
+// first to entries, and stored content. The new session has the log format
+// of its source.
 //
 // The log is copied. Stored content is hard linked: it is named by its hash
 // and never rewritten, so a link is a copy that takes no space, and deleting
 // either session leaves the other's content in place. On a file system that
 // cannot link the two directories the content is copied instead.
-func (s *Store) Fork(ctx context.Context, source uuid.UUID, meta store.Meta) error {
+func (s *Store) Fork(ctx context.Context, source uuid.UUID, meta store.Meta, to int) error {
+	if to < 0 {
+		return fmt.Errorf("store/dir: fork of session %s: %d entries", source, to)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -43,11 +51,75 @@ func (s *Store) Fork(ctx context.Context, source uuid.UUID, meta store.Meta) err
 		if end != info.Size() {
 			return &TornError{Path: h.file.Name(), Offset: end, Size: info.Size()}
 		}
-		if err := s.copyFile(ctx, logPath(building, h.format), io.NewSectionReader(h.file, 0, end)); err != nil {
+		path := logPath(building, h.format)
+		if to == 0 {
+			err = s.copyFile(ctx, path, io.NewSectionReader(h.file, 0, end))
+		} else {
+			err = s.writePrefix(ctx, path, h.format, h.file, end, to)
+		}
+		if err != nil {
 			return err
 		}
 		return s.forkBlobs(ctx, filepath.Join(s.SessionDir(source), blobsName), filepath.Join(building, blobsName))
 	})
+}
+
+// writePrefix creates path with the first to entries of the log in f that
+// ends at end. Each prompt starts a record, as a turn's first Append does,
+// so a later read decodes no more than it would from the source.
+func (s *Store) writePrefix(ctx context.Context, path string, format logFormat, f *os.File, end int64, to int) error {
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	if err != nil {
+		return err
+	}
+	err = func() error {
+		lines, record := bytebufferpool.Get(), bytebufferpool.Get()
+		defer bytebufferpool.Put(lines)
+		defer bytebufferpool.Put(record)
+		count, compaction, copied := 0, false, 0
+		flush := func() error {
+			if count == 0 {
+				return nil
+			}
+			record.Reset()
+			if err := format.frame(record, lines.B, count, compaction); err != nil {
+				return err
+			}
+			if _, err := out.Write(record.B); err != nil {
+				return err
+			}
+			lines.Reset()
+			count, compaction = 0, false
+			return nil
+		}
+		for entry, err := range format.history(f, end, store.Range{To: to}) {
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if entry.Prompt() {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+			// The entry is valid only until the next one is read: encode it now.
+			holds, err := encodeLines(lines, []transcript.Entry{entry})
+			if err != nil {
+				return err
+			}
+			count, compaction, copied = count+1, compaction || holds, copied+1
+		}
+		if copied < to {
+			return fmt.Errorf("store/dir: fork of %d entries from a log of %d", to, copied)
+		}
+		if err := flush(); err != nil {
+			return err
+		}
+		return s.sync(out)
+	}()
+	return errors.Join(err, out.Close())
 }
 
 // forkBlobs gives the directory to every blob in from.

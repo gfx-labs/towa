@@ -120,11 +120,13 @@ type Store interface {
 	// For a log that is not torn it does nothing and returns zero. Nothing
 	// that an Append reported as stored is ever set aside.
 	Repair(ctx context.Context, id uuid.UUID) (setAside int64, err error)
-	// Fork creates the session meta describes with a copy of source's full
+	// Fork creates the session meta describes with a copy of source's
 	// history and its stored content, as they are when it is called. The
-	// two sessions share nothing afterwards. Source is not changed. A
-	// source whose log is torn is not forked: the error matches ErrTorn.
-	Fork(ctx context.Context, source uuid.UUID, meta Meta) error
+	// copy holds the first to entries of the full history, or all of them
+	// when to is zero; a to past the end is an error. The two sessions
+	// share nothing afterwards. Source is not changed. A source whose log
+	// is torn is not forked: the error matches ErrTorn.
+	Fork(ctx context.Context, source uuid.UUID, meta Meta, to int) error
 	// SetMeta replaces the fields of a session's Meta that can change:
 	// Title, Model, Mode, Dirs, Archived and State.
 	SetMeta(ctx context.Context, meta Meta) error

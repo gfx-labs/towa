@@ -41,6 +41,14 @@ func userText(text string) transcript.Item {
 	return transcript.Item{User: &transcript.User{Parts: []transcript.Part{{Text: text}}}}
 }
 
+// harnessText is a message of one text part that the harness stores during
+// a turn.
+func harnessText(text string) transcript.Item {
+	item := userText(text)
+	item.User.Harness = true
+	return item
+}
+
 // filled returns parts without the ones that have nothing set, which a
 // provider refuses.
 func filled(parts []transcript.Part) []transcript.Part {

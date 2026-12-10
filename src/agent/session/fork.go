@@ -63,8 +63,9 @@ func (a *Agent) archive(ctx context.Context, id acp.SessionId, archived bool) er
 	return nil
 }
 
-// UnstableForkSession snapshots the source's whole stored history into an
-// independent session and attaches the new session to this connection.
+// UnstableForkSession snapshots the source's stored history, or all of it
+// before the last turns the request drops, into an independent session and
+// attaches the new session to this connection.
 func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableForkSessionRequest) (acp.UnstableForkSessionResponse, error) {
 	// The generator emits stable and unstable copies of these nested
 	// types. Convert using the protocol representation, not unsafe casts.
@@ -94,10 +95,16 @@ func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableFor
 	if err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
-	plan.fork = &fork
+	plan.fork = &fork.Fork
 	repaired, err := a.repair(ctx, p.SessionId, meta.ID)
 	if err != nil {
 		return acp.UnstableForkSessionResponse{}, err
+	}
+	to := 0
+	if fork.DropTurns > 0 {
+		if to, err = a.turnStart(ctx, p.SessionId, meta.ID, fork.DropTurns); err != nil {
+			return acp.UnstableForkSessionResponse{}, err
+		}
 	}
 	id := uuid.NewV7()
 	s := newFromPlan(acp.SessionId(id.String()), p.Cwd, p.AdditionalDirectories, p.McpServers, plan)
@@ -107,7 +114,7 @@ func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableFor
 	if err := a.openRuntime(ctx, s); err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
-	if err := a.storeFork(ctx, s, forkSource{id: p.SessionId, stored: meta.ID}, id, meta); err != nil {
+	if err := a.storeFork(ctx, s, forkSource{id: p.SessionId, stored: meta.ID, to: to}, id, meta); err != nil {
 		return acp.UnstableForkSessionResponse{}, err
 	}
 	if err := a.takeLease(ctx, s); err != nil {
@@ -122,10 +129,36 @@ func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableFor
 	return response, err
 }
 
-// forkSource names the session a fork copies.
+// forkSource names the session a fork copies and how many entries of its
+// full history, zero for all.
 type forkSource struct {
 	id     acp.SessionId
 	stored uuid.UUID
+	to     int
+}
+
+// turnStart returns the position in the full history of the prompt that
+// starts the turn drop turns before the end. At least one turn must stay.
+func (a *Agent) turnStart(ctx context.Context, id acp.SessionId, stored uuid.UUID, drop int) (int, error) {
+	entries, err := a.store.History(ctx, stored, store.Range{})
+	if err != nil {
+		return 0, storeError(id, err)
+	}
+	var prompts []int
+	position := 0
+	for entry, err := range entries {
+		if err != nil {
+			return 0, storeError(id, err)
+		}
+		if entry.Prompt() {
+			prompts = append(prompts, position)
+		}
+		position++
+	}
+	if drop >= len(prompts) {
+		return 0, invalid("the session has %d turns: a fork can drop at most %d", len(prompts), max(len(prompts)-1, 0))
+	}
+	return prompts[len(prompts)-drop], nil
 }
 
 func (s *session) forkPrompt() string {
@@ -144,7 +177,7 @@ func (a *Agent) storeFork(ctx context.Context, s *session, source forkSource, id
 		return err
 	}
 	s.meta = meta
-	if err := a.store.Fork(ctx, source.stored, meta); err != nil {
+	if err := a.store.Fork(ctx, source.stored, meta, source.to); err != nil {
 		return storeError(source.id, err)
 	}
 	return nil

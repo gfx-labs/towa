@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/require"
@@ -233,4 +235,65 @@ func TestForkSettings(t *testing.T) {
 		got, _ = w.Await(`4`)
 		require.Nil(t, got[`4`].Error)
 	}
+}
+
+func TestForkDropsLastTurns(t *testing.T) {
+	st, err := dir.New(dir.Options{Root: t.TempDir(), Compression: dir.CompressionZstd})
+	require.NoError(t, err)
+	options := agentOptions(storedTurn(st))
+	options.Store = st
+	host, err := session.NewHost(options)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
+	w, _ := connect(t, host)
+	source := start(t, w)
+	w.Send(prompt(`1`, source, "one"))
+	w.Await(`1`)
+	w.Send(prompt(`2`, source, "two"))
+	w.Await(`2`)
+	// A message the harness stored during the second turn is not a turn.
+	id, err := uuid.Parse(source)
+	require.NoError(t, err)
+	poke := transcript.Item{User: &transcript.User{Parts: []transcript.Part{{Text: "[auto] keep going"}}, Harness: true}}
+	require.NoError(t, st.Append(t.Context(), id, []transcript.Entry{transcript.NewEntry(uuid.Nil(), time.Now(), poke)}))
+	w.Send(prompt(`3`, source, "three"))
+	w.Await(`3`)
+
+	fork := func(rpc string, meta string) (string, *acp.RequestError) {
+		w.Send(request(rpc, "session/fork", `{"sessionId":"`+source+`","cwd":`+strconv.Quote(absTestPath("fork"))+`,"mcpServers":[],"_meta":{"towa":{"fork":`+meta+`}}}`))
+		got, _ := w.Await(rpc)
+		if got[rpc].Error != nil {
+			return "", got[rpc].Error
+		}
+		var resp acp.UnstableForkSessionResponse
+		require.NoError(t, json.Unmarshal(got[rpc].Result, &resp))
+		return string(resp.SessionId), nil
+	}
+	other, _ := connect(t, host)
+	other.Send(initialize)
+	other.Await(`"init"`)
+	users := func(rpc, id string) []string {
+		other.Send(loadRequest(rpc, id, absTestPath("fork")))
+		got, sent := other.Await(rpc)
+		require.Nil(t, got[rpc].Error)
+		replayed, _ := shown(t, sent)
+		var out []string
+		for _, text := range []string{"one", "two", "[auto] keep going", "three"} {
+			if slices.Contains(replayed, userChunk(t, text)) {
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	kept, rerr := fork(`4`, `{"dropTurns":1,"prompt":""}`)
+	require.Nil(t, rerr)
+	require.Equal(t, []string{"one", "two"}, users(`1`, kept))
+	kept, rerr = fork(`7`, `{"dropTurns":2,"prompt":""}`)
+	require.Nil(t, rerr)
+	require.Equal(t, []string{"one"}, users(`2`, kept))
+
+	_, rerr = fork(`5`, `{"dropTurns":3}`)
+	require.Equal(t, acp.NewInvalidParams(nil).Code, rerr.Code)
+	_, rerr = fork(`6`, `{"dropTurns":1.5}`)
+	require.Equal(t, acp.NewInvalidParams(nil).Code, rerr.Code)
 }

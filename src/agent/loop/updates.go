@@ -27,7 +27,8 @@ type Mapper struct {
 }
 
 // Updates returns the updates for one item, in order. Items a client is not
-// shown give none: ModelSwitch, Compaction, Interrupted, and a Native item
+// shown give none: ModelSwitch, Compaction, Interrupted, a message the
+// harness wrote, which a running turn does not send, and a Native item
 // that is not a provider's web search or image generation. cost is the session's running cost,
 // which a Usage item adds to.
 func (m Mapper) Updates(item transcript.Item, cost *Cost) ([]acp.SessionUpdate, error) {
@@ -36,6 +37,9 @@ func (m Mapper) Updates(item transcript.Item, cost *Cost) ([]acp.SessionUpdate, 
 	}
 	switch {
 	case item.User != nil:
+		if item.User.Harness {
+			return nil, nil
+		}
 		var out []acp.SessionUpdate
 		for _, part := range item.User.Parts {
 			block, ok, err := Block(part)

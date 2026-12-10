@@ -102,6 +102,16 @@ type User struct {
 	// Role is user when empty. Developer messages retain their instruction priority.
 	Role  string `json:"role,omitzero"`
 	Parts []Part `json:"parts"`
+	// Harness marks a message the harness wrote during a turn, such as a
+	// report of ended background commands, rather than a prompt. Turns
+	// are counted by their prompts, and a client is not shown these.
+	Harness bool `json:"harness,omitzero"`
+}
+
+// Prompt reports whether the entry holds a prompt, the user message that
+// starts a turn.
+func (e Entry) Prompt() bool {
+	return e.Item.User != nil && !e.Item.User.Harness && e.Item.User.Role != "developer"
 }
 
 func (u User) validate() error {

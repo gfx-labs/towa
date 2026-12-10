@@ -504,7 +504,7 @@ func (tn *turn) reportJobs(ctx context.Context) error {
 			Content: []acp.ToolCallContent{tools.TextContent(report)},
 		}})
 	}
-	return tn.append(ctx, userText(jobsPrefix+strings.Join(reports, "\n\n")))
+	return tn.append(ctx, harnessText(jobsPrefix+strings.Join(reports, "\n\n")))
 }
 
 // pokeTodos ends the turn, unless it ended by itself with todo items
@@ -529,7 +529,7 @@ func (tn *turn) pokeTodos(ctx context.Context, reason acp.StopReason) (Result, b
 
 // continueWith stores text as a user message and keeps the turn going.
 func (tn *turn) continueWith(ctx context.Context, text string) (Result, bool, error) {
-	if err := tn.append(ctx, userText(text)); err != nil {
+	if err := tn.append(ctx, harnessText(text)); err != nil {
 		return Result{}, true, err
 	}
 	return Result{}, false, nil

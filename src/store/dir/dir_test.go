@@ -399,7 +399,7 @@ func TestTornAppendIsAbsentAndReported(t *testing.T) {
 			// Nothing is appended after a torn record until it is set aside.
 			next := sess.user("seven")
 			require.ErrorIs(t, s.Append(t.Context(), id, []transcript.Entry{next}), store.ErrTorn)
-			require.ErrorIs(t, s.Fork(t.Context(), id, store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "repo")}), store.ErrTorn)
+			require.ErrorIs(t, s.Fork(t.Context(), id, store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "repo")}, 0), store.ErrTorn)
 			after, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.Equal(t, full[:len(full)-1], after)
@@ -463,9 +463,21 @@ func TestForkCopiesHistoryAndContent(t *testing.T) {
 				ID: uuid.NewV7(), Cwd: absTestPath("work", "fork"), Title: "forked", Created: sess.now, Updated: sess.now,
 				State: []byte("the fork's own state"),
 			}
-			require.NoError(t, forker.Fork(t.Context(), source, meta))
-			require.ErrorIs(t, forker.Fork(t.Context(), source, meta), fs.ErrExist)
-			require.ErrorIs(t, forker.Fork(t.Context(), uuid.NewV7(), store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("w")}), store.ErrNotFound)
+			require.NoError(t, forker.Fork(t.Context(), source, meta, 0))
+			require.ErrorIs(t, forker.Fork(t.Context(), source, meta, 0), fs.ErrExist)
+			require.ErrorIs(t, forker.Fork(t.Context(), uuid.NewV7(), store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("w")}, 0), store.ErrNotFound)
+
+			// A fork of the first entries holds those and reads like the
+			// source did when it ended there.
+			prefix := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "prefix"), Created: sess.now, Updated: sess.now}
+			require.NoError(t, forker.Fork(t.Context(), source, prefix, 2))
+			_, entries := load(t, s, prefix.ID)
+			same(t, shared[1:2], entries)
+			same(t, shared[:2], history(t, s, prefix.ID, store.Range{}))
+			later := sess.text("after the prefix")
+			require.NoError(t, s.Append(t.Context(), prefix.ID, []transcript.Entry{later}))
+			same(t, append(shared[:2:2], later), history(t, s, prefix.ID, store.Range{}))
+			require.Error(t, forker.Fork(t.Context(), source, store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("w")}, len(shared)+1))
 			assert.Equal(t, filepath.Base(logFile(t, s, source)), filepath.Base(logFile(t, s, meta.ID)))
 
 			got, entries := load(t, s, meta.ID)
@@ -491,7 +503,7 @@ func TestForkCopiesHistoryAndContent(t *testing.T) {
 
 			empty := store.Meta{ID: uuid.NewV7(), Cwd: absTestPath("work", "fork"), Created: sess.now, Updated: sess.now}
 			bare := newSession(t, s)
-			require.NoError(t, s.Fork(t.Context(), bare.meta.ID, empty))
+			require.NoError(t, s.Fork(t.Context(), bare.meta.ID, empty, 0))
 			_, entries = load(t, s, empty.ID)
 			assert.Empty(t, entries)
 		})
