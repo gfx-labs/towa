@@ -375,6 +375,33 @@ func TestCallsThatDoNotRunStillGetAResult(t *testing.T) {
 	assert.Equal(t, "2", string(y))
 }
 
+func TestACallNamedInAnotherCaseRunsItsTool(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		set := b.set()
+		// "exec" and "Exec" differ only in case, so "EXEC" names neither.
+		twin := set.Tools[2]
+		twin.Spec.Name = "Exec"
+		set.Tools = append(set.Tools, twin)
+		d := b.dispatcher(set)
+		var asked []string
+		d.Permit = func(_ context.Context, name string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+			asked = append(asked, name)
+			return true, nil
+		}
+		done := d.Run(t.Context(), []transcript.ToolCall{
+			call("w", "Write", benchInput{Path: b.path("x"), Text: "1"}),
+			call("e", "EXEC", benchInput{Text: "2"}),
+		})
+		assert.Equal(t, map[string]transcript.Outcome{
+			"w": transcript.OutcomeCompleted, "e": transcript.OutcomeFailed,
+		}, outcomes(done))
+		assert.Equal(t, []string{"write"}, asked, "permission is asked under the tool's own name")
+		assert.FileExists(t, b.path("x"))
+		assert.NoFileExists(t, filepath.Join(b.dir, "exec.log"))
+	})
+}
+
 // repairedInput returns the tool input marshaled as a JSON string literal,
 // matching what a model emits before repair unwraps it.
 func repairedInput(t *testing.T, path, text string) jsontext.Value {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"io"
+	"strings"
 
 	acp "github.com/gfx-labs/go-acp"
 
@@ -117,14 +118,34 @@ type Set struct {
 	Tools []Tool
 }
 
-// Lookup returns the tool with the given name.
+// Lookup returns the tool with the given name. A name that matches no tool
+// exactly finds the one tool it matches ignoring case: models trained on
+// other harnesses write "Bash" for "bash".
 func (s Set) Lookup(name string) (Tool, bool) {
+	var folded Tool
+	matches := 0
 	for _, t := range s.Tools {
 		if t.Spec.Name == name {
 			return t, true
 		}
+		if strings.EqualFold(t.Spec.Name, name) {
+			folded = t
+			matches++
+		}
 	}
-	return Tool{}, false
+	if matches != 1 {
+		return Tool{}, false
+	}
+	return folded, true
+}
+
+// Names returns the tools' names, in order.
+func (s Set) Names() []string {
+	names := make([]string, len(s.Tools))
+	for i, t := range s.Tools {
+		names[i] = t.Spec.Name
+	}
+	return names
 }
 
 // Specs returns what the model is told, in order.

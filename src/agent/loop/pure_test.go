@@ -269,3 +269,12 @@ func TestResponseShowsEachPieceOnce(t *testing.T) {
 	assert.Equal(t, provider.StopToolUse, r.Stop)
 	require.Len(t, r.Calls(), 2)
 }
+
+func TestResponseKeepsACallUnderItsToolsName(t *testing.T) {
+	m := loop.Mapper{Tools: newBench(t).set()}
+	var r loop.Response
+	shown := r.Add(nil, m, provider.Event{Item: &transcript.Item{ToolCall: &transcript.ToolCall{ID: "c1", Name: "Read"}}})
+	require.Len(t, shown, 1)
+	assert.Equal(t, "read", *shown[0].ToolCall.Name)
+	assert.Equal(t, "read", r.Calls()[0].Name, "the transcript holds the name the call ran under")
+}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	acp "github.com/gfx-labs/go-acp"
@@ -259,8 +260,13 @@ func (d Dispatcher) decide(ctx context.Context, b *budget, id, name string, raw 
 	}
 	tool, ok := d.Tools.Lookup(name)
 	if !ok {
-		return refuse(transcript.OutcomeFailed, fmt.Sprintf(textUnknownTool, name))
+		if len(d.Tools.Tools) == 0 {
+			return refuse(transcript.OutcomeFailed, fmt.Sprintf(textNoTools, name))
+		}
+		return refuse(transcript.OutcomeFailed, fmt.Sprintf(textUnknownTool, name, strings.Join(d.Tools.Names(), ", ")))
 	}
+	// Permission and hooks see the tool's name, not the model's spelling.
+	name = tool.Spec.Name
 	input, accept, desc, err := d.accept(ctx, tool, id, raw)
 	if err != nil {
 		return refuse(transcript.OutcomeFailed, fmt.Sprintf(textBadInput, err))
@@ -378,16 +384,17 @@ func (d Dispatcher) runOne(ctx context.Context, b *budget, call transcript.ToolC
 	}
 	// A tool that runs other calls, the batch, finds its dispatcher here.
 	ctx = context.WithValue(ctx, batchKey{}, d.batch(ctx, b, call))
-	return d.execute(ctx, call.ID, call.ID, call.Name, p, progress)
+	return d.execute(ctx, call.ID, call.ID, p, progress)
 }
 
 // execute runs an allowed call and gives its result as the model gets it:
 // settled, gated and passed by the post_tool hooks. clientID is the id of
 // the tool call the client was sent for it.
 func (d Dispatcher) execute(
-	ctx context.Context, id, clientID, name string, p planned,
+	ctx context.Context, id, clientID string, p planned,
 	progress func(context.Context, []acp.ToolCallContent) error,
 ) tools.Result {
+	name := p.tool.Spec.Name
 	env := d.Env
 	env.PutBlob = d.PutBlob
 	env.Progress = progress
@@ -442,8 +449,9 @@ func (d Dispatcher) batch(ctx context.Context, b *budget, parent transcript.Tool
 		Plan: func(index int, call batch.Call) (batch.Plan, error) {
 			// A batch inside a batch would hide its calls from the
 			// scheduler of the outer one.
-			if call.Name == parent.Name {
-				return batch.Plan{}, &NotRunError{Outcome: transcript.OutcomeFailed, Text: fmt.Sprintf(textNested, parent.Name)}
+			outer, _ := d.Tools.Lookup(parent.Name)
+			if inner, ok := d.Tools.Lookup(call.Name); ok && inner.Spec.Name == outer.Spec.Name {
+				return batch.Plan{}, &NotRunError{Outcome: transcript.OutcomeFailed, Text: fmt.Sprintf(textNested, outer.Spec.Name)}
 			}
 			p, refused := d.decide(ctx, b, id(index), call.Name, call.Input)
 			if refused != nil {
@@ -454,7 +462,7 @@ func (d Dispatcher) batch(ctx context.Context, b *budget, parent transcript.Tool
 			mu.Unlock()
 			return p.job, nil
 		},
-		Run: func(ctx context.Context, index int, call batch.Call) (tools.Result, error) {
+		Run: func(ctx context.Context, index int, _ batch.Call) (tools.Result, error) {
 			mu.Lock()
 			p, ok := plans[index]
 			// Taken out, so that a second Run of one index cannot hand
@@ -467,7 +475,7 @@ func (d Dispatcher) batch(ctx context.Context, b *budget, parent transcript.Tool
 			// The inner context has no dispatcher: nothing inside a
 			// batch starts another.
 			ctx = context.WithValue(ctx, batchKey{}, nil)
-			return d.execute(ctx, id(index), parent.ID, call.Name, p, nil), nil
+			return d.execute(ctx, id(index), parent.ID, p, nil), nil
 		},
 	}
 }

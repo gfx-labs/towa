@@ -60,6 +60,15 @@ func (r *Response) Add(dst []acp.SessionUpdate, m Mapper, e provider.Event) []ac
 		return r.progress(dst, m, *e.ToolCall)
 	case e.Item != nil:
 		item := *e.Item
+		if c := item.ToolCall; c != nil {
+			if tool, ok := m.Tools.Lookup(c.Name); ok && tool.Spec.Name != c.Name {
+				// The transcript keeps the name the call runs under, so the
+				// model reads the right one back.
+				fixed := *c
+				fixed.Name = tool.Spec.Name
+				item.ToolCall = &fixed
+			}
+		}
 		r.Items = append(r.Items, item)
 		switch {
 		case item.Text != nil:

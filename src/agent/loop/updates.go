@@ -170,6 +170,8 @@ func (m Mapper) ToolCall(call transcript.ToolCall) acp.SessionUpdateToolCall {
 	if !ok {
 		return out
 	}
+	name := tool.Spec.Name
+	out.Name, out.Title = &name, name
 	// An argument the tool cannot describe is shown under the tool's name.
 	// Running the call reports what is wrong with it.
 	if d, err := tool.Describe(call.Input); err == nil {
