@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.0](https://github.com/gfx-labs/towa/compare/v0.11.0...v0.12.0) (2026-12-10)
+
+
+### Features
+
+* **fork:** leave out the last turns with dropTurns ([bd49f85](https://github.com/gfx-labs/towa/commit/bd49f85f233e34c478835f8b49a6a5677cf5430b))
+
+
+### Bug fixes
+
+* **extras:** make batch tool schema deterministic ([8d04c78](https://github.com/gfx-labs/towa/commit/8d04c788306ce8be66fe59cf52874da8785d8750))
+* **loop:** run a tool call whose name differs only in case ([e1a95db](https://github.com/gfx-labs/towa/commit/e1a95dba999ff015865fe3aae78dcdc10e88ee18))
+
+
+### Documentation
+
+* add the towa logo (とうわ mark) in light, dark and auto variants ([0e69def](https://github.com/gfx-labs/towa/commit/0e69defaab6f89bd6c440669c8e7a534b401fa3f))
+* **logo:** join the dash to the curl ([7d1c699](https://github.com/gfx-labs/towa/commit/7d1c699bc315351c266e7fcffb6ba31357718e52))
+
 ## [0.11.0](https://github.com/gfx-labs/towa/compare/v0.10.0...v0.11.0) (2026-12-08)
 
 
