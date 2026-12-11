@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/gfx-labs/towa/src/auth"
@@ -119,7 +122,38 @@ func (f *Failed) Error() string {
 
 func (f *Failed) Unwrap() error { return f.Err }
 
-// Options configures a Router. Every field is required.
+// Stay remembers, for each chain, the entry a request moved to after a rate
+// limit and that then answered. A router given it starts there and goes
+// round the chain from it, so later requests stay off the limited account
+// until the one they stay on fails too. The zero value is ready, and
+// routers on any goroutine may share one.
+type Stay struct {
+	mu    sync.Mutex
+	start map[string]int
+}
+
+func (s *Stay) get(key string) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.start[key]
+}
+
+func (s *Stay) set(key string, start int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.start == nil {
+		s.start = map[string]int{}
+	}
+	s.start[key] = start
+}
+
+// Options configures a Router. Every field but Stay is required.
 type Options struct {
 	// Chain is tried in order. It has at least one entry.
 	Chain []Entry
@@ -127,6 +161,9 @@ type Options struct {
 	Retry config.Retry
 	// Rand returns a number in [0, 1) for the jitter of one wait.
 	Rand func() float64
+	// Stay, when set, is where the router keeps the entry it moved to after
+	// a rate limit. Without it every request starts at the first entry.
+	Stay *Stay
 }
 
 // Router is a provider.Provider over a chain of entries.
@@ -135,6 +172,9 @@ type Router struct {
 	source auth.Source
 	retry  config.Retry
 	rand   func() float64
+	stay   *Stay
+	// key names the chain in stay.
+	key string
 }
 
 var _ provider.Provider = (*Router)(nil)
@@ -158,12 +198,17 @@ func New(o Options) (*Router, error) {
 	if err := o.Retry.Validate(); err != nil {
 		return nil, fmt.Errorf("router: %w", err)
 	}
-	return &Router{chain: o.Chain, source: o.Auth, retry: o.Retry, rand: o.Rand}, nil
+	names := make([]string, len(o.Chain))
+	for i, e := range o.Chain {
+		names[i] = e.String()
+	}
+	return &Router{chain: o.Chain, source: o.Auth, retry: o.Retry, rand: o.Rand, stay: o.Stay, key: strings.Join(names, "\n")}, nil
 }
 
 // Stream sends req to the first entry of the chain, with that entry's model
 // and credential in place of the request's, and moves down the chain as
-// Decide says.
+// Decide says. With a Stay it starts at the entry kept there instead, and
+// goes round to the entries before it.
 //
 // A request is sent again only while its response has yielded nothing. Once
 // an event has reached the caller the client may have been shown it, so a
@@ -175,8 +220,12 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 		if report == nil {
 			report = func(Move) {}
 		}
-		for i := 0; i < len(r.chain); i++ {
-			entry := r.chain[i]
+		first := r.stay.get(r.key)
+		chain := slices.Concat(r.chain[first:], r.chain[:first])
+		// limited says a move on this request was for a rate limit.
+		limited := false
+		for i := 0; i < len(chain); i++ {
+			entry := chain[i]
 			cred, err := r.source.Credential(ctx, entry.Account)
 			if err != nil {
 				// No credential is the same to the caller as a refused one,
@@ -186,8 +235,8 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 				if errors.Is(err, auth.ErrNoKey) {
 					failure.Reason, failure.Message = provider.ReasonRequest, err.Error()
 				}
-				if i < len(r.chain)-1 && ctx.Err() == nil {
-					report(Move{Kind: MoveFallback, From: entry, To: r.chain[i+1], Err: failure})
+				if i < len(chain)-1 && ctx.Err() == nil {
+					report(Move{Kind: MoveFallback, From: entry, To: chain[i+1], Err: failure})
 					continue
 				}
 				yield(provider.Event{}, at(entry, failure))
@@ -214,9 +263,21 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 				req.MaxOutputTokens = selected.MaxOutputTokens
 			}
 			refreshed := false
+			// An entry reached after a rate limit is kept once it answers.
+			keep := yield
+			if limited {
+				at := (first + i) % len(chain)
+				keep = func(event provider.Event, err error) bool {
+					if err == nil && limited {
+						limited = false
+						r.stay.set(r.key, at)
+					}
+					return yield(event, err)
+				}
+			}
 			for retries := 0; ; {
 				req.Model, req.Effort, req.Credential = entry.Model, entry.Effort, cred
-				failure, stop := r.attempt(ctx, entry, req, yield)
+				failure, stop := r.attempt(ctx, entry, req, keep)
 				if stop {
 					return
 				}
@@ -231,7 +292,7 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 					}
 				}
 				decision := Decide(r.retry, failure, Attempt{
-					Retries: retries, Entry: i, Entries: len(r.chain), Now: time.Now(), Rand: r.rand(),
+					Retries: retries, Entry: i, Entries: len(chain), Now: time.Now(), Rand: r.rand(),
 				})
 				if decision.Action == Again {
 					report(Move{Kind: MoveRetry, From: entry, To: entry, Wait: decision.Wait, Err: failure})
@@ -243,7 +304,8 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 					continue
 				}
 				if decision.Action == Next {
-					report(Move{Kind: MoveFallback, From: entry, To: r.chain[i+1], Err: failure})
+					limited = limited || failure.Reason == provider.ReasonRateLimit
+					report(Move{Kind: MoveFallback, From: entry, To: chain[i+1], Err: failure})
 					break
 				}
 				yield(provider.Event{}, at(entry, failure))

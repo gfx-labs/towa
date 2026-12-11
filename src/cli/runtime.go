@@ -70,6 +70,9 @@ type generation struct {
 	spawner    *subagent.Spawner
 	embeddings *embed.Client
 	jev        *jev.Client
+	// stay keeps, across turns and sessions, the entry each model chain
+	// moved to after a rate limit.
+	stay router.Stay
 }
 
 type sessionRuntime struct {
@@ -422,7 +425,7 @@ func (f *generation) prepare(ctx context.Context, s turnSetup) (preparedTurn, er
 			result.system = system
 		}
 	}
-	routed, err := router.New(router.Options{Chain: chain, Auth: f.providers.Credentials, Retry: f.cfg.Limits.Retry, Rand: rand.Float64})
+	routed, err := router.New(router.Options{Chain: chain, Auth: f.providers.Credentials, Retry: f.cfg.Limits.Retry, Rand: rand.Float64, Stay: &f.stay})
 	if err != nil {
 		return preparedTurn{}, err
 	}
