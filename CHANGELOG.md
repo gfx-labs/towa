@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0](https://github.com/gfx-labs/towa/compare/v0.12.0...v0.13.0) (2026-12-11)
+
+
+### Features
+
+* **router:** stay on the entry that answered after a rate limit ([b1f7dc2](https://github.com/gfx-labs/towa/commit/b1f7dc26cd26baf575a4802162d81508040018af))
+* **usage:** show each subscription login's email, redacted ([0f9b7b2](https://github.com/gfx-labs/towa/commit/0f9b7b2bc941fd497ca3b10fb9eb40ecfe47e940))
+
 ## [0.12.0](https://github.com/gfx-labs/towa/compare/v0.11.0...v0.12.0) (2026-12-10)
 
 
