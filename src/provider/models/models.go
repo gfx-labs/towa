@@ -26,6 +26,9 @@ type Metadata struct {
 // Entry is one parsed chain entry with its metadata.
 type Entry struct {
 	config.ChainEntry
+	// Name is the configured model the entry comes from. Entries expanded
+	// from one model, one per account, share it.
+	Name     string
 	Metadata Metadata
 	// Listed says a figure came from the provider's model list.
 	Listed bool
@@ -138,6 +141,7 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 		return Model{}, fmt.Errorf("models: %w", err)
 	}
 	var chain []config.ChainEntry
+	var names []string
 	for _, raw := range configured[slices.Index(configured, name):] {
 		parsed, err := config.ParseChainEntry(raw)
 		if err != nil {
@@ -148,9 +152,12 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 			return Model{}, &NoAccountError{Entry: raw}
 		}
 		chain = append(chain, expanded...)
+		for range expanded {
+			names = append(names, raw)
+		}
 	}
 	m := Model{Name: name}
-	for _, parsed := range chain {
+	for i, parsed := range chain {
 		raw := parsed.String()
 		meta, tabled := builtin[parsed.Model]
 		var configuredProvider string
@@ -205,7 +212,7 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 		if len(missing) > 0 {
 			return Model{}, &MetadataError{Entry: raw, Missing: missing, Provider: configuredProvider}
 		}
-		m.Entries = append(m.Entries, Entry{ChainEntry: parsed, Metadata: meta, Listed: fromList, GuessedFrom: guessedFrom, Efforts: efforts, InputModalities: listed.InputModalities})
+		m.Entries = append(m.Entries, Entry{ChainEntry: parsed, Name: names[i], Metadata: meta, Listed: fromList, GuessedFrom: guessedFrom, Efforts: efforts, InputModalities: listed.InputModalities})
 	}
 	return m, nil
 }
@@ -215,7 +222,7 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 func (m Model) Chain(clients func(providerID string) (provider.Provider, bool)) ([]router.Entry, error) {
 	chain := make([]router.Entry, len(m.Entries))
 	for i, e := range m.Entries {
-		entry := router.Entry{ProviderID: e.Provider, Account: e.Account, Model: e.Model, Effort: e.Effort}
+		entry := router.Entry{Name: e.Name, ProviderID: e.Provider, Account: e.Account, Model: e.Model, Effort: e.Effort}
 		client, ok := clients(e.Provider)
 		if !ok || client == nil {
 			return nil, &ProviderError{Name: m.Name, Entry: entry.String(), Provider: e.Provider}

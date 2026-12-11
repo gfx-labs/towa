@@ -2,7 +2,6 @@ package looptest
 
 import (
 	"context"
-	"errors"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +20,6 @@ import (
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
-	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/provider/chat"
 	"github.com/gfx-labs/towa/src/provider/providertest"
 	"github.com/gfx-labs/towa/src/provider/router"
@@ -30,9 +28,9 @@ import (
 )
 
 // After a rate limit moves a request to the next entry and that entry
-// answers, the turn's later requests, and the next router on the same
-// Stay, go to that entry without asking the limited one again.
-func TestARateLimitedEntryIsLeftAfterTheFallbackAnswers(t *testing.T) {
+// answers, the session switches to that entry's model, and the turn's later
+// requests go to it without asking the limited one again.
+func TestTheSessionSwitchesToTheModelThatAnsweredAfterARateLimit(t *testing.T) {
 	var limitedRequests atomic.Int64
 	limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		limitedRequests.Add(1)
@@ -72,20 +70,16 @@ func TestARateLimitedEntryIsLeftAfterTheFallbackAnswers(t *testing.T) {
 		TokenTimeout: time.Minute,
 	})
 	require.NoError(t, err)
-	var stay router.Stay
-	chain := []router.Entry{
-		{Provider: limitedClient, ProviderID: "limited", Account: Account, Model: "limited-model"},
-		{Provider: recorded, ProviderID: ProviderID, Account: Account, Model: ReadTurn.Model},
-	}
-	newRouter := func() *router.Router {
-		routed, err := router.New(router.Options{Chain: chain, Auth: source, Retry: cfg.Limits.Retry, Rand: rand.Float64, Stay: &stay})
-		require.NoError(t, err)
-		return routed
-	}
+	const limitedName, recordedName = "limited:local/limited-model", ProviderID + ":local/" + Model
+	routed, err := router.New(router.Options{Chain: []router.Entry{
+		{Name: limitedName, Provider: limitedClient, ProviderID: "limited", Account: Account, Model: "limited-model"},
+		{Name: recordedName, Provider: recorded, ProviderID: ProviderID, Account: Account, Model: ReadTurn.Model},
+	}, Auth: source, Retry: cfg.Limits.Retry, Rand: rand.Float64})
+	require.NoError(t, err)
 
 	st, err := dir.New(dir.Options{Root: t.TempDir(), Compression: dir.CompressionNone})
 	require.NoError(t, err)
-	opts, err := loopOptions(ReadTurn, cfg, newRouter(), st)
+	opts, err := loopOptions(ReadTurn, cfg, routed, st)
 	require.NoError(t, err)
 	l, err := loop.New(opts)
 	require.NoError(t, err)
@@ -94,19 +88,14 @@ func TestARateLimitedEntryIsLeftAfterTheFallbackAnswers(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte(text), 0o600))
 	}
 	f := &Fixture{Cwd: cwd, scenario: ReadTurn}
-	_, err = l.Run(t.Context(), f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil }))
+	turn := f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	var switched []string
+	turn.SwitchModel = func(_ context.Context, name string) error {
+		switched = append(switched, name)
+		return nil
+	}
+	_, err = l.Run(t.Context(), turn)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), limitedRequests.Load())
-
-	// A later turn's router starts at the entry that answered. Both
-	// recordings are used, so its request fails there, and that failure is
-	// not one that moves on to the limited entry.
-	var last error
-	for _, err := range newRouter().Stream(t.Context(), provider.Request{}) {
-		last = err
-	}
-	failed, ok := errors.AsType[*router.Failed](last)
-	require.True(t, ok, "%v", last)
-	require.Equal(t, ProviderID, failed.Entry.ProviderID)
-	require.Equal(t, int64(1), limitedRequests.Load())
+	require.Equal(t, []string{recordedName}, switched)
 }

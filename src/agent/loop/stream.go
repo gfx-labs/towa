@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	acp "github.com/gfx-labs/go-acp"
 
@@ -70,11 +71,24 @@ func (tn *turn) stream(ctx context.Context, system []provider.SystemBlock) (*Res
 }
 
 // moved logs a move of the router and reports a retry or fallback to a
-// client that takes notices. A credential refresh is not a move the client acts on.
+// client that takes notices. A credential refresh is not a move the client
+// acts on. A switch makes the entry's configured model the session's
+// choice, when it is another model than the one requests started at.
 func (tn *turn) moved(ctx context.Context, m router.Move) {
 	tn.l.o.Logger.WarnContext(ctx, "model request moved", "session", tn.t.SessionID, "kind", m.Kind,
 		"from", m.From.String(), "to", m.To.String(), "wait", m.Wait, "err", m.Err)
-	if m.Kind == router.MoveRefresh {
+	switch m.Kind {
+	case router.MoveRefresh:
+		return
+	case router.MoveSwitch:
+		if tn.t.SwitchModel == nil || m.To.Name == "" || m.To.Name == m.From.Name {
+			return
+		}
+		if err := tn.t.SwitchModel(ctx, m.To.Name); err != nil {
+			tn.sendMu.Lock()
+			tn.sendErr = errors.Join(tn.sendErr, fmt.Errorf("loop: switching the session to %s: %w", m.To.Name, err))
+			tn.sendMu.Unlock()
+		}
 		return
 	}
 	update := acp.SessionUpdate{Notice: Notice(m)}

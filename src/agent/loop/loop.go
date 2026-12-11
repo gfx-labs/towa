@@ -76,6 +76,10 @@ type Turn struct {
 	// Effort is the reasoning effort the session chose for Model's entry,
 	// in place of the one the entry names. Empty leaves the entry's.
 	Effort string
+	// SwitchModel makes the named configured model the session's choice,
+	// for the router's switch to an entry that answered after a rate
+	// limit. Nil leaves the choice alone. An error ends the turn.
+	SwitchModel func(ctx context.Context, name string) error
 	// ParentID is the session that spawned this one as a subagent. It is
 	// written to the store when the turn creates the session, and must then
 	// be a UUID. It is not read for a session that exists.

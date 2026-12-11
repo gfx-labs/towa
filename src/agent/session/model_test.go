@@ -107,6 +107,46 @@ func TestModelIsChosenPerSessionAndSwitchedBetweenTurns(t *testing.T) {
 	})
 }
 
+// A turn whose request moved to another model after a rate limit makes that
+// model the session's: the client is told, and the next turn starts there.
+func TestATurnSwitchesTheSessionsModel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		configured := []string{"claude:work/claude-opus-4-7", "claude:home/claude-opus-4-7"}
+		used := make(chan string, 1)
+		w := serveWith(t, func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+			used <- turn.Model
+			if turn.Model == configured[0] {
+				if err := turn.SwitchModel(ctx, configured[1]); err != nil {
+					return loop.Result{}, err
+				}
+			}
+			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+		}, func(o *session.Options) {
+			o.Registry = &session.Registry{}
+			require.NoError(t, session.AddModels(o.Registry, configured, models.Unlisted{Configured: models.Metadata{ContextWindow: 1000, MaxOutputTokens: 100}}))
+		})
+		id := string(create(t, w, `{}`, "").SessionId)
+
+		w.Send(prompt(`1`, id, "go"))
+		got, others := w.Await(`1`)
+		require.JSONEq(t, endTurn, string(got[`1`].Result))
+		require.Equal(t, configured[0], <-used)
+		updates := updatesOf(t, others)
+		require.Len(t, updates, 1)
+		var current acp.SessionConfigValueId
+		for _, o := range updates[0].Update.ConfigOptionUpdate.ConfigOptions {
+			if o.Select != nil && o.Select.Id == session.ModelOption {
+				current = o.Select.CurrentValue
+			}
+		}
+		require.Equal(t, acp.SessionConfigValueId(configured[1]), current)
+
+		w.Send(prompt(`2`, id, "go"))
+		w.Await(`2`)
+		require.Equal(t, configured[1], <-used)
+	})
+}
+
 func TestAddModelsWithoutAUsableDefault(t *testing.T) {
 	// No model: nothing is registered, and the agent has no model option.
 	none := &session.Registry{}

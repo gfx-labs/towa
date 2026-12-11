@@ -90,6 +90,11 @@ func (a *Agent) runTurn(ctx context.Context, s *session, arrival uint64, prompt 
 			return a.permit(ctx, s, permitRequest{arrival: arrival, tool: tool, effect: effect, call: call})
 		},
 	}
+	if a.registry().option(ModelOption) != nil {
+		turn.SwitchModel = func(ctx context.Context, name string) error {
+			return a.setOption(ctx, s, optionChange{id: ModelOption, value: Value{ID: acp.SessionConfigValueId(name)}})
+		}
+	}
 	a.applyOptions(s, &turn)
 	var result loop.Result
 	var err error

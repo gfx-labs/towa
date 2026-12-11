@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"slices"
-	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gfx-labs/towa/src/auth"
@@ -20,6 +18,9 @@ import (
 
 // Entry is one step of a model's chain.
 type Entry struct {
+	// Name is the configured model the entry comes from, empty when the
+	// chain was not built from the configuration.
+	Name string
 	// Provider is the client for the entry's endpoint.
 	Provider provider.Provider
 	// ProviderID names the provider in the configuration.
@@ -70,6 +71,9 @@ const (
 	// MoveRefresh: the credential was refused and a new one was obtained.
 	// The request is sent to the same entry with it.
 	MoveRefresh MoveKind = "refresh"
+	// MoveSwitch: To, reached after a rate limit, answered. The router's
+	// later requests start there, and no longer at From.
+	MoveSwitch MoveKind = "switch"
 )
 
 // Move is one step the router took after a failed request.
@@ -122,38 +126,7 @@ func (f *Failed) Error() string {
 
 func (f *Failed) Unwrap() error { return f.Err }
 
-// Stay remembers, for each chain, the entry a request moved to after a rate
-// limit and that then answered. A router given it starts there and goes
-// round the chain from it, so later requests stay off the limited account
-// until the one they stay on fails too. The zero value is ready, and
-// routers on any goroutine may share one.
-type Stay struct {
-	mu    sync.Mutex
-	start map[string]int
-}
-
-func (s *Stay) get(key string) int {
-	if s == nil {
-		return 0
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.start[key]
-}
-
-func (s *Stay) set(key string, start int) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.start == nil {
-		s.start = map[string]int{}
-	}
-	s.start[key] = start
-}
-
-// Options configures a Router. Every field but Stay is required.
+// Options configures a Router. Every field is required.
 type Options struct {
 	// Chain is tried in order. It has at least one entry.
 	Chain []Entry
@@ -161,9 +134,6 @@ type Options struct {
 	Retry config.Retry
 	// Rand returns a number in [0, 1) for the jitter of one wait.
 	Rand func() float64
-	// Stay, when set, is where the router keeps the entry it moved to after
-	// a rate limit. Without it every request starts at the first entry.
-	Stay *Stay
 }
 
 // Router is a provider.Provider over a chain of entries.
@@ -172,9 +142,9 @@ type Router struct {
 	source auth.Source
 	retry  config.Retry
 	rand   func() float64
-	stay   *Stay
-	// key names the chain in stay.
-	key string
+	// start is the entry requests begin at: the last one that answered
+	// after a rate limit.
+	start atomic.Int64
 }
 
 var _ provider.Provider = (*Router)(nil)
@@ -198,17 +168,13 @@ func New(o Options) (*Router, error) {
 	if err := o.Retry.Validate(); err != nil {
 		return nil, fmt.Errorf("router: %w", err)
 	}
-	names := make([]string, len(o.Chain))
-	for i, e := range o.Chain {
-		names[i] = e.String()
-	}
-	return &Router{chain: o.Chain, source: o.Auth, retry: o.Retry, rand: o.Rand, stay: o.Stay, key: strings.Join(names, "\n")}, nil
+	return &Router{chain: o.Chain, source: o.Auth, retry: o.Retry, rand: o.Rand}, nil
 }
 
 // Stream sends req to the first entry of the chain, with that entry's model
 // and credential in place of the request's, and moves down the chain as
-// Decide says. With a Stay it starts at the entry kept there instead, and
-// goes round to the entries before it.
+// Decide says. Once an entry reached after a rate limit answers, later
+// requests start at it, and the router reports a MoveSwitch.
 //
 // A request is sent again only while its response has yielded nothing. Once
 // an event has reached the caller the client may have been shown it, so a
@@ -220,8 +186,8 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 		if report == nil {
 			report = func(Move) {}
 		}
-		first := r.stay.get(r.key)
-		chain := slices.Concat(r.chain[first:], r.chain[:first])
+		first := int(r.start.Load())
+		chain := r.chain[first:]
 		// limited says a move on this request was for a rate limit.
 		limited := false
 		for i := 0; i < len(chain); i++ {
@@ -266,11 +232,11 @@ func (r *Router) Stream(ctx context.Context, req provider.Request) iter.Seq2[pro
 			// An entry reached after a rate limit is kept once it answers.
 			keep := yield
 			if limited {
-				at := (first + i) % len(chain)
 				keep = func(event provider.Event, err error) bool {
 					if err == nil && limited {
 						limited = false
-						r.stay.set(r.key, at)
+						r.start.Store(int64(first + i))
+						report(Move{Kind: MoveSwitch, From: chain[0], To: entry})
 					}
 					return yield(event, err)
 				}
