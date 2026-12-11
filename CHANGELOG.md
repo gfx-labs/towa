@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/gfx-labs/towa/compare/v0.13.0...v0.14.0) (2026-12-11)
+
+
+### Features
+
+* switch the session's model to the entry that answered after a rate limit ([a4d05f2](https://github.com/gfx-labs/towa/commit/a4d05f27023dde978bb0de4acab15c3a291ccf11))
+
 ## [0.13.0](https://github.com/gfx-labs/towa/compare/v0.12.0...v0.13.0) (2026-12-11)
 
 
