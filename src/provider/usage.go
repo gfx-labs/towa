@@ -13,6 +13,9 @@ type Usage struct {
 	// Plan is the provider's name for the subscription. Empty when the
 	// provider does not say.
 	Plan string
+	// Email is the address the subscription's login belongs to. Empty when
+	// the provider does not say.
+	Email string
 	// Limits are the limits the provider reports, in its order.
 	Limits []UsageLimit
 }
@@ -34,7 +37,8 @@ type UsageLimit struct {
 var ErrNoUsage = errors.New("the endpoint reports no subscription usage for this kind of account")
 
 // UsageReporter is a client whose endpoint reports an account's
-// subscription usage.
+// subscription usage. When it returns an error, the usage it read before
+// the error is returned with it.
 type UsageReporter interface {
 	Usage(ctx context.Context, cred auth.Credential) (Usage, error)
 }

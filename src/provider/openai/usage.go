@@ -63,6 +63,7 @@ func (c *Client) Usage(ctx context.Context, cred auth.Credential) (provider.Usag
 	}
 	var body struct {
 		PlanType  string `json:"plan_type"`
+		Email     string `json:"email"`
 		RateLimit *struct {
 			PrimaryWindow   *usageWindow `json:"primary_window"`
 			SecondaryWindow *usageWindow `json:"secondary_window"`
@@ -71,7 +72,7 @@ func (c *Client) Usage(ctx context.Context, cred auth.Credential) (provider.Usag
 	if err := json.UnmarshalRead(resp.Body, &body); err != nil {
 		return provider.Usage{}, provider.TransportError(ctx, "read the usage", err)
 	}
-	usage := provider.Usage{Plan: body.PlanType}
+	usage := provider.Usage{Plan: body.PlanType, Email: body.Email}
 	if body.RateLimit != nil {
 		for _, w := range []*usageWindow{body.RateLimit.PrimaryWindow, body.RateLimit.SecondaryWindow} {
 			if w == nil {

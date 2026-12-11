@@ -40,35 +40,62 @@ type usageResponse struct {
 	} `json:"limits"`
 }
 
+// profileResponse is the part of GET /api/oauth/profile that is read, as
+// the endpoint answered on 2026-12-10.
+type profileResponse struct {
+	Account struct {
+		Email string `json:"email"`
+	} `json:"account"`
+}
+
 // Usage returns the subscription usage of an OAuth account, from GET
-// /api/oauth/usage. An API key has no subscription and gets
-// provider.ErrNoUsage.
+// /api/oauth/usage, and the login's email from GET /api/oauth/profile. An
+// API key has no subscription and gets provider.ErrNoUsage.
 func (c *Client) Usage(ctx context.Context, cred auth.Credential) (provider.Usage, error) {
 	if cred.Scheme != auth.SchemeOAuth {
 		return provider.Usage{}, provider.ErrNoUsage
 	}
+	var body usageResponse
+	if err := c.getOAuth(ctx, cred, "/api/oauth/usage", "the usage", &body); err != nil {
+		return provider.Usage{}, err
+	}
+	usage := usageOf(body)
+	var profile profileResponse
+	if err := c.getOAuth(ctx, cred, "/api/oauth/profile", "the profile", &profile); err != nil {
+		return usage, err
+	}
+	usage.Email = profile.Account.Email
+	return usage, nil
+}
+
+// getOAuth sends a GET to one of the OAuth account endpoints and decodes
+// its answer into out.
+func (c *Client) getOAuth(ctx context.Context, cred auth.Credential, path, what string, out any) error {
 	header, perr := c.header(cred, Thinking{})
 	if perr != nil {
-		return provider.Usage{}, perr
+		return perr
 	}
 	header.Del("Content-Type")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/api/oauth/usage", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+path, http.NoBody)
 	if err != nil {
-		return provider.Usage{}, invalidRequest("build request: " + err.Error())
+		return invalidRequest("build request: " + err.Error())
 	}
 	req.Header = header
 	resp, err := c.cfg.HTTPClient.Do(req)
 	if err != nil {
-		return provider.Usage{}, provider.TransportError(ctx, "send request", err)
+		return provider.TransportError(ctx, "send request", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // nothing to do about a close error on a body that was read
 	if resp.StatusCode != http.StatusOK {
-		return provider.Usage{}, c.statusError(ctx, resp)
+		return c.statusError(ctx, resp)
 	}
-	var body usageResponse
-	if err := json.UnmarshalRead(resp.Body, &body); err != nil {
-		return provider.Usage{}, provider.TransportError(ctx, "read the usage", err)
+	if err := json.UnmarshalRead(resp.Body, out); err != nil {
+		return provider.TransportError(ctx, "read "+what, err)
 	}
+	return nil
+}
+
+func usageOf(body usageResponse) provider.Usage {
 	var usage provider.Usage
 	for _, window := range []struct {
 		name string
@@ -91,5 +118,5 @@ func (c *Client) Usage(ctx context.Context, cred auth.Credential) (provider.Usag
 			Name: limit.Kind + " " + limit.Scope.Model.DisplayName, UsedPercent: *limit.Percent, ResetsAt: limit.ResetsAt,
 		})
 	}
-	return usage, nil
+	return usage
 }

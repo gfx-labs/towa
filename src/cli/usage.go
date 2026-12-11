@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
@@ -24,10 +25,12 @@ type usageCmd struct {
 
 // accountUsage is one account's row of the usage command, and its JSON.
 type accountUsage struct {
-	Account  string       `json:"account"`
-	Provider string       `json:"provider"`
-	Plan     string       `json:"plan,omitzero"`
-	Limits   []usageLimit `json:"limits"`
+	Account  string `json:"account"`
+	Provider string `json:"provider"`
+	Plan     string `json:"plan,omitzero"`
+	// Email is the login's address with the name before the @ hidden.
+	Email  string       `json:"email,omitzero"`
+	Limits []usageLimit `json:"limits"`
 	// Error is why the usage was not read.
 	Error string `json:"error,omitzero"`
 }
@@ -78,7 +81,7 @@ func (c *usageCmd) Run(ctx context.Context, loaded *config.Loaded, h Host) error
 			row.Error = err.Error()
 			failed = append(failed, fmt.Errorf("account %q: %w", a.ID, err))
 		}
-		row.Plan = usage.Plan
+		row.Plan, row.Email = usage.Plan, redactEmail(usage.Email)
 		for _, limit := range usage.Limits {
 			row.Limits = append(row.Limits, usageLimit{Name: limit.Name, UsedPercent: limit.UsedPercent, ResetsAt: limit.ResetsAt})
 		}
@@ -112,9 +115,23 @@ func accountUsageOf(ctx context.Context, providers *Providers, a config.Account)
 	return providers.clients[a.Provider].(provider.UsageReporter).Usage(ctx, cred)
 }
 
+// redactEmail keeps the first character of the name before the @ and the
+// domain after it, enough to tell logins apart without printing the address.
+func redactEmail(email string) string {
+	if email == "" {
+		return ""
+	}
+	name, domain, ok := strings.Cut(email, "@")
+	if !ok || name == "" {
+		return "***"
+	}
+	_, size := utf8.DecodeRuneInString(name)
+	return name[:size] + "***@" + domain
+}
+
 func printUsage(h Host, rows []accountUsage) error {
 	w := tabwriter.NewWriter(h.Stdout, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "ACCOUNT\tPROVIDER\tPLAN\tLIMIT\tUSED\tRESETS"); err != nil {
+	if _, err := fmt.Fprintln(w, "ACCOUNT\tEMAIL\tPROVIDER\tPLAN\tLIMIT\tUSED\tRESETS"); err != nil {
 		return err
 	}
 	dash := func(s string) string {
@@ -132,7 +149,7 @@ func printUsage(h Host, rows []accountUsage) error {
 			if row.Error != "" {
 				state = row.Error
 			}
-			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t\t\n", row.Account, row.Provider, dash(row.Plan), state); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t\t\n", row.Account, dash(row.Email), row.Provider, dash(row.Plan), state); err != nil {
 				return err
 			}
 		}
@@ -142,7 +159,7 @@ func printUsage(h Host, rows []accountUsage) error {
 				resets = limit.ResetsAt.Local().Format(time.RFC3339)
 			}
 			used := strconv.FormatFloat(limit.UsedPercent, 'f', -1, 64) + "%"
-			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", row.Account, row.Provider, dash(row.Plan), limit.Name, used, dash(resets)); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Account, dash(row.Email), row.Provider, dash(row.Plan), limit.Name, used, dash(resets)); err != nil {
 				return err
 			}
 		}

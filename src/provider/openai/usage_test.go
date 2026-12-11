@@ -46,6 +46,7 @@ func TestUsageReadsTheSubscriptionsLimits(t *testing.T) {
 	usage, err := client.Usage(t.Context(), cred)
 	require.NoError(t, err)
 	require.NotEmpty(t, usage.Plan)
+	require.NotEmpty(t, usage.Email)
 	require.Len(t, usage.Limits, 1)
 	require.Equal(t, "7d", usage.Limits[0].Name)
 	require.GreaterOrEqual(t, usage.Limits[0].UsedPercent, 0.0)
