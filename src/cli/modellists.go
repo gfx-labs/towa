@@ -31,8 +31,9 @@ func modelListsPath(h Host) (string, error) {
 // takes adaptive thinking.
 //
 // A list that cannot be read is logged and not an error: the model's name
-// may still say its figures, and a model nothing is known about is refused
-// when it is selected.
+// may still say its figures, and its account is recorded in Unavailable so
+// selection can skip entries that lack figures when another entry in the
+// chain can run.
 func (f *generation) unlistedModels(ctx context.Context, now time.Time) (models.Unlisted, error) {
 	cfg := f.cfg
 	unlisted := models.Unlisted{
@@ -55,7 +56,9 @@ func (f *generation) unlistedModels(ctx context.Context, now time.Time) (models.
 	if unlisted.Lists, err = models.LoadLists(path); err != nil {
 		return models.Unlisted{}, err
 	}
-	if f.refreshLists(ctx, unlisted.Lists, wanted, now) {
+	changed, unavailable := f.refreshLists(ctx, unlisted.Lists, wanted, now)
+	unlisted.Unavailable = unavailable
+	if changed {
 		if err := unlisted.Lists.Save(path); err != nil {
 			return models.Unlisted{}, err
 		}
@@ -80,13 +83,19 @@ func (f *generation) modelsWithLists() ([]config.ChainEntry, error) {
 	return wanted, nil
 }
 
-// refreshLists reads into lists the model list of each wanted entry whose
-// kept list is too old, and reports whether it changed lists.
-func (f *generation) refreshLists(ctx context.Context, lists models.Lists, wanted []config.ChainEntry, now time.Time) (changed bool) {
+// refreshLists reads into lists the model list of each wanted account
+// whose kept list is too old. It reports whether it changed lists, and the
+// accounts (by models.ListKey) whose list could not be read.
+func (f *generation) refreshLists(ctx context.Context, lists models.Lists, wanted []config.ChainEntry, now time.Time) (changed bool, unavailable map[string]bool) {
 	maxAge := time.Duration(f.cfg.ModelListMaxAgeSeconds) * time.Second
 	timeout := time.Duration(f.cfg.ModelListTimeoutSeconds) * time.Second
+	tried := map[string]bool{}
 	for _, entry := range wanted {
 		key := models.ListKey(entry)
+		if tried[key] {
+			continue
+		}
+		tried[key] = true
 		if kept, ok := lists[key]; ok && now.Sub(time.UnixMilli(kept.FetchedAtUnixMs)) < maxAge {
 			continue
 		}
@@ -96,12 +105,16 @@ func (f *generation) refreshLists(ctx context.Context, lists models.Lists, wante
 		}
 		if err != nil {
 			f.tel.Logger.Warn("the provider's model list was not read", "provider", entry.Provider, "account", entry.Account, "model", entry.Model, "err", err)
+			if unavailable == nil {
+				unavailable = map[string]bool{}
+			}
+			unavailable[key] = true
 			continue
 		}
 		list.FetchedAtUnixMs = now.UnixMilli()
 		lists[key], changed = list, true
 	}
-	return changed
+	return changed, unavailable
 }
 
 func fetchModelList(ctx context.Context, p *Providers, entry config.ChainEntry, timeout time.Duration) (models.List, error) {

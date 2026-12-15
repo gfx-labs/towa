@@ -57,6 +57,10 @@ type Unlisted struct {
 	Configured Metadata
 	// Lists are the model lists read from providers.
 	Lists Lists
+	// Unavailable names the accounts, by ListKey, whose model list could
+	// not be read. An entry on such an account whose figures are still
+	// missing is skipped while another entry in the chain can run.
+	Unavailable map[string]bool
 	// Accounts are the configured accounts. An entry whose account is
 	// config.AnyAccount stands for one entry per account of its provider.
 	Accounts []config.Account
@@ -127,6 +131,11 @@ func (e *ProviderError) Error() string {
 // from the rest of unlisted. The table outranks a provider's list: it holds
 // only the models a list does not settle.
 //
+// An entry whose figures are still missing is skipped when its account is
+// in unlisted.Unavailable, so a chain can run on the surviving entries.
+// When none survive, or when an entry's account is not unavailable, Select
+// returns a MetadataError.
+//
 // It is called when a model is selected, so that a model nothing is known
 // about fails then and not in the middle of a turn.
 func Select(configured []string, unlisted Unlisted, name string) (Model, error) {
@@ -157,6 +166,7 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 		}
 	}
 	m := Model{Name: name}
+	var firstMissing *MetadataError
 	for i, parsed := range chain {
 		raw := parsed.String()
 		meta, tabled := builtin[parsed.Model]
@@ -210,9 +220,19 @@ func Select(configured []string, unlisted Unlisted, name string) (Model, error) 
 			missing = append(missing, config.KeyModelMaxOutputTokens)
 		}
 		if len(missing) > 0 {
-			return Model{}, &MetadataError{Entry: raw, Missing: missing, Provider: configuredProvider}
+			metaErr := &MetadataError{Entry: raw, Missing: missing, Provider: configuredProvider}
+			if unlisted.Unavailable[ListKey(parsed)] {
+				if firstMissing == nil {
+					firstMissing = metaErr
+				}
+				continue
+			}
+			return Model{}, metaErr
 		}
 		m.Entries = append(m.Entries, Entry{ChainEntry: parsed, Name: names[i], Metadata: meta, Listed: fromList, GuessedFrom: guessedFrom, Efforts: efforts, InputModalities: listed.InputModalities})
+	}
+	if len(m.Entries) == 0 {
+		return Model{}, firstMissing
 	}
 	return m, nil
 }
