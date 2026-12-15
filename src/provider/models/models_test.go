@@ -292,3 +292,72 @@ func TestSelectExpandsEveryAccount(t *testing.T) {
 	var none *models.NoAccountError
 	require.ErrorAs(t, err, &none)
 }
+
+func TestSelectSkipsEntriesWhoseAccountListFailed(t *testing.T) {
+	unlisted := models.Unlisted{
+		Lists: models.Lists{
+			"claude:claude-3": {Models: map[string]models.Listed{
+				"claude-sonnet-5-5": {ContextWindow: 1_000_000, MaxOutputTokens: 64_000},
+			}},
+		},
+		Unavailable: map[string]bool{
+			"claude:claude-1": true,
+			"claude:claude-2": true,
+		},
+		Accounts: []config.Account{
+			{ID: "claude-1", Provider: config.ProviderClaude},
+			{ID: "claude-2", Provider: config.ProviderClaude},
+			{ID: "claude-3", Provider: config.ProviderClaude},
+		},
+	}
+
+	// Same-provider fallback chain: unavailable accounts are skipped while a
+	// later healthy account survives.
+	chain := []string{
+		"claude:claude-1/claude-sonnet-5-5",
+		"claude:claude-2/claude-sonnet-5-5",
+		"claude:claude-3/claude-sonnet-5-5",
+	}
+	got, err := models.Select(chain, unlisted, "")
+	require.NoError(t, err)
+	require.Equal(t, chain[0], got.Name)
+	require.Len(t, got.Entries, 1)
+	require.Equal(t, "claude-3", got.Entries[0].Account)
+	require.Equal(t, chain[2], got.Entries[0].Name)
+	require.Equal(t, models.Metadata{ContextWindow: 1_000_000, MaxOutputTokens: 64_000}, got.Entries[0].Metadata)
+
+	// Wildcard expansion across accounts skips unavailable accounts too.
+	expanded, err := models.Select([]string{"claude:claude-sonnet-5-5"}, unlisted, "")
+	require.NoError(t, err)
+	require.Len(t, expanded.Entries, 1)
+	require.Equal(t, "claude-3", expanded.Entries[0].Account)
+
+	// Cross-provider fallback works regardless of whether the unavailable
+	// entry comes first or second.
+	for _, list := range [][]string{
+		{"claude:claude-1/claude-sonnet-5-5", "codex:work/gpt-6.1-sol"},
+		{"codex:work/gpt-6.1-sol", "claude:claude-1/claude-sonnet-5-5"},
+	} {
+		cross, err := models.Select(list, unlisted, "")
+		require.NoError(t, err, list)
+		require.Len(t, cross.Entries, 1)
+		require.Equal(t, "codex:work/gpt-6.1-sol", cross.Entries[0].String())
+	}
+
+	// If every entry in the chain belongs to an unavailable account, Select
+	// still returns a MetadataError for the first missing entry.
+	var missing *models.MetadataError
+	_, err = models.Select(chain[:2], unlisted, "")
+	require.ErrorAs(t, err, &missing)
+	require.Equal(t, chain[0], missing.Entry)
+
+	// An unknown model on an account whose list succeeded, or a non-lister
+	// provider missing config, still fails immediately.
+	_, err = models.Select([]string{"claude:claude-3/claude-unknown", "codex:work/gpt-6.1-sol"}, unlisted, "")
+	require.ErrorAs(t, err, &missing)
+	require.Equal(t, "claude:claude-3/claude-unknown", missing.Entry)
+
+	_, err = models.Select([]string{"claude:claude-1/claude-sonnet-5-5", "zai:main/glm-6", "codex:work/gpt-6.1-sol"}, unlisted, "")
+	require.ErrorAs(t, err, &missing)
+	require.Equal(t, "zai:main/glm-6", missing.Entry)
+}

@@ -161,6 +161,13 @@ func TestAddModelsWithoutAUsableDefault(t *testing.T) {
 	var missing *models.MetadataError
 	require.ErrorAs(t, session.AddModels(&session.Registry{}, unknown, models.Unlisted{}), &missing)
 	require.NoError(t, session.AddModels(&session.Registry{}, unknown, models.Unlisted{Configured: models.Metadata{ContextWindow: 1000, MaxOutputTokens: 100}}))
+
+	// A default whose account's model list failed still registers when a
+	// fallback entry in its chain can run, and fails when none can.
+	fallback := []string{"claude:down/claude-sonnet-5-5", "codex:work/gpt-6.1-sol"}
+	unavailable := models.Unlisted{Unavailable: map[string]bool{"claude:down": true}}
+	require.NoError(t, session.AddModels(&session.Registry{}, fallback, unavailable))
+	require.ErrorAs(t, session.AddModels(&session.Registry{}, fallback[:1], unavailable), &missing)
 }
 
 func TestReasoningEffortFollowsTheModel(t *testing.T) {
