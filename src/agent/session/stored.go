@@ -243,9 +243,9 @@ func (a *Agent) replayHistory(ctx context.Context, s *session) error {
 // sendInfo tells the client what describes the session. The client named
 // the session, so this can go out before the answer.
 func (a *Agent) sendInfo(ctx context.Context, s *session, meta store.Meta) error {
-	info := &acp.SessionSessionInfoUpdate{SessionUpdate: "session_info_update", UpdatedAt: new(meta.Updated.UTC().Format(time.RFC3339))}
+	info := &acp.SessionSessionInfoUpdate{SessionUpdate: "session_info_update", UpdatedAt: acp.PatchSet(meta.Updated.UTC().Format(time.RFC3339))}
 	if meta.Title != "" {
-		info.Title = &meta.Title
+		info.Title = acp.PatchSet(meta.Title)
 	}
 	return a.send(ctx, s, acp.SessionUpdate{SessionInfoUpdate: info})
 }

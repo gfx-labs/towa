@@ -152,7 +152,7 @@ func (tn *turn) applyCompaction(ctx context.Context, effects []transcript.Item) 
 				CompactionId: acp.CompactionId(entry.ID.String()), Status: acp.CompactionStatusCompleted,
 			}}
 			if effect.Compaction.Summary != "" {
-				update.CompactionUpdate.Summary = []acp.ContentBlock{textBlock(effect.Compaction.Summary)}
+				update.CompactionUpdate.Summary = acp.PatchSet([]acp.ContentBlock{textBlock(effect.Compaction.Summary)})
 			}
 			if tn.t.Sendable != nil && tn.t.Sendable(update) {
 				tn.send(ctx, update)

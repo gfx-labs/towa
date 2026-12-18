@@ -96,7 +96,7 @@ func (a *Agent) SetSessionTitle(ctx context.Context, p acp.SetSessionTitleReques
 		return acp.SetSessionTitleResponse{}, err
 	}
 	err := owner.send(ctx, s, acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{
-		SessionUpdate: "session_info_update", Title: &title,
+		SessionUpdate: "session_info_update", Title: acp.PatchSet(title),
 	}})
 	return acp.SetSessionTitleResponse{Title: title}, err
 }

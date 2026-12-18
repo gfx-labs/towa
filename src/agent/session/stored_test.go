@@ -256,7 +256,7 @@ func TestStoredSessionIsLoadedByAnotherAgent(t *testing.T) {
 	require.Equal(t, want, replayed)
 	// The stored title precedes the answer. Commands follow the answer.
 	require.Len(t, rest, 1)
-	require.Equal(t, "Fix the parser", *rest[0].SessionInfoUpdate.Title)
+	require.Equal(t, acp.PatchSet("Fix the parser"), rest[0].SessionInfoUpdate.Title)
 	commandNotification(t, next, id)
 	var loaded acp.LoadSessionResponse
 	require.NoError(t, json.Unmarshal(got[`8`].Result, &loaded))

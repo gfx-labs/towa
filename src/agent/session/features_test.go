@@ -528,7 +528,7 @@ func TestStatusOptionsAndTitle(t *testing.T) {
 		require.JSONEq(t, `{"title":"Fix the parser"}`, string(got[`5`].Result))
 		updates := updatesOf(t, others)
 		require.Len(t, updates, 1)
-		require.Equal(t, "Fix the parser", *updates[0].Update.SessionInfoUpdate.Title)
+		require.Equal(t, acp.PatchSet("Fix the parser"), updates[0].Update.SessionInfoUpdate.Title)
 
 		w.Send(
 			request(`6`, "session/set_title", `{"sessionId":"`+id+`","title":"   "}`),
