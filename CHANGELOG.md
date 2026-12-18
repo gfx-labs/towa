@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/gfx-labs/towa/compare/v0.14.0...v0.14.1) (2026-12-18)
+
+
+### Bug fixes
+
+* **nix:** update vendorHash for go-acp v0.3.0 ([83d8b2c](https://github.com/gfx-labs/towa/commit/83d8b2cb35778eac12651e7c95c57f01206e9e0b))
+
 ## [0.14.0](https://github.com/gfx-labs/towa/compare/v0.13.0...v0.14.0) (2026-12-18)
 
 
