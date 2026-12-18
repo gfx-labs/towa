@@ -76,15 +76,15 @@ func LimitResult(key string, s Spent) Result {
 	}
 }
 
-// Usage returns the totals as the prompt response reports them, or nil when
-// no request reported usage.
+// Usage returns the turn's totals, or nil when no request reported usage.
+// InputTokens excludes the cache counts, as in Spent.
 func (s Spent) Usage() *acp.Usage {
 	if s.Requests == 0 {
 		return nil
 	}
 	u := &acp.Usage{
-		InputTokens:  int(s.InputTokens),
-		OutputTokens: int(s.OutputTokens),
+		InputTokens:  new(int(s.InputTokens)),
+		OutputTokens: new(int(s.OutputTokens)),
 		TotalTokens:  int(s.Sent() + s.OutputTokens),
 	}
 	// The three optional counts are left out when zero: a provider that

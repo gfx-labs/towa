@@ -281,7 +281,13 @@ func (s *Spawner) done() {
 
 // usage turns a turn's totals back into the counts the loop adds up.
 func usage(u acp.Usage) transcript.Usage {
-	out := transcript.Usage{InputTokens: int64(u.InputTokens), OutputTokens: int64(u.OutputTokens)}
+	var out transcript.Usage
+	if u.InputTokens != nil {
+		out.InputTokens = int64(*u.InputTokens)
+	}
+	if u.OutputTokens != nil {
+		out.OutputTokens = int64(*u.OutputTokens)
+	}
 	if u.CachedReadTokens != nil {
 		out.CacheReadTokens = int64(*u.CachedReadTokens)
 	}

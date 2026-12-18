@@ -128,8 +128,8 @@ func TestCompactedTurn(t *testing.T) {
 	require.Equal(t, 1, compactions)
 	require.Zero(t, toolCalls, "old tool calls must not be replayed")
 	require.NotNil(t, result.Usage)
-	require.EqualValues(t, summed.InputTokens, result.Usage.InputTokens)
-	require.EqualValues(t, summed.OutputTokens, result.Usage.OutputTokens)
+	require.EqualValues(t, summed.InputTokens, *result.Usage.InputTokens)
+	require.EqualValues(t, summed.OutputTokens, *result.Usage.OutputTokens)
 	var announced bool
 	for _, u := range updates {
 		if u.CompactionUpdate != nil {

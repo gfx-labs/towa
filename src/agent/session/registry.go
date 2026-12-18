@@ -396,30 +396,6 @@ func (r *Registry) configOptions(values map[acp.SessionConfigId]Value, booleans 
 	return out
 }
 
-// unstableConfigOptions is configOptions in the types of session/options,
-// which the schema generates separately.
-func (r *Registry) unstableConfigOptions(values map[acp.SessionConfigId]Value, booleans bool) []acp.UnstableSessionConfigOption {
-	var out []acp.UnstableSessionConfigOption
-	for _, o := range r.listed(booleans, values) {
-		if o.Boolean {
-			out = append(out, acp.UnstableSessionConfigOption{Boolean: &acp.UnstableSessionConfigOptionBoolean{
-				Id: o.ID, Name: o.Name, Description: optional(o.Description), Category: category(o.Category),
-				CurrentValue: values[o.ID].On, Type: "boolean",
-			}})
-			continue
-		}
-		choices := make(acp.UnstableSessionConfigSelectOptionsUngrouped, len(o.choices))
-		for i, c := range o.choices {
-			choices[i] = acp.UnstableSessionConfigSelectOption{Value: c.Value, Name: c.Name, Description: optional(c.Description)}
-		}
-		out = append(out, acp.UnstableSessionConfigOption{Select: &acp.UnstableSessionConfigOptionSelect{
-			Id: o.ID, Name: o.Name, Description: optional(o.Description), Category: category(o.Category),
-			CurrentValue: values[o.ID].ID, Options: acp.UnstableSessionConfigSelectOptions{Ungrouped: &choices}, Type: "select",
-		}})
-	}
-	return out
-}
-
 func optional(s string) *string {
 	if s == "" {
 		return nil

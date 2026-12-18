@@ -137,10 +137,10 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 			require.Positive(t, childInputTokens)
 			require.True(t, output.Charged)
 			require.NotNil(t, output.Usage)
-			require.Equal(t, int(childInputTokens), output.Usage.InputTokens)
+			require.Equal(t, int(childInputTokens), *output.Usage.InputTokens)
 			require.NotNil(t, result.Usage)
-			require.Equal(t, int(inputTokens), result.Usage.InputTokens)
-			require.Equal(t, int(outputTokens), result.Usage.OutputTokens)
+			require.Equal(t, int(inputTokens), *result.Usage.InputTokens)
+			require.Equal(t, int(outputTokens), *result.Usage.OutputTokens)
 		})
 	}
 }

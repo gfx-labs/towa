@@ -95,3 +95,8 @@ func (a *Agent) Authenticate(_ context.Context, p acp.AuthenticateRequest) (acp.
 func (a *Agent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
 	return acp.LogoutResponse{}, acp.NewMethodNotFound(acp.AgentMethodLogout)
 }
+
+// AuthStatus is not advertised.
+func (a *Agent) AuthStatus(context.Context, acp.AuthStatusRequest) (acp.AuthStatusResponse, error) {
+	return acp.AuthStatusResponse{}, acp.NewMethodNotFound(acp.AgentMethodAuthStatus)
+}

@@ -46,15 +46,15 @@ func (a *Agent) UnstableSessionStatus(ctx context.Context, p acp.UnstableSession
 	return acp.UnstableSessionStatusResponse{Status: acp.UnstableSessionStatusSaved}, nil
 }
 
-// UnstableSetSessionTitle sets a session's title. The session need not be
+// SetSessionTitle sets a session's title. The session need not be
 // live on this connection: one that is live on another has that
 // connection's client told, and one that is only in the store has the
 // title written there. With a store the title is written before the answer.
-func (a *Agent) UnstableSetSessionTitle(ctx context.Context, p acp.UnstableSetSessionTitleRequest) (acp.UnstableSetSessionTitleResponse, error) {
+func (a *Agent) SetSessionTitle(ctx context.Context, p acp.SetSessionTitleRequest) (acp.SetSessionTitleResponse, error) {
 	if err := a.ready(); err != nil {
-		return acp.UnstableSetSessionTitleResponse{}, err
+		return acp.SetSessionTitleResponse{}, err
 	}
-	id := acp.SessionId(p.SessionId)
+	id := p.SessionId
 	title := strings.TrimSpace(p.Title)
 	// Held so that the session is not loaded on a connection between the
 	// lookup and the write, which would then keep the old title.
@@ -62,41 +62,41 @@ func (a *Agent) UnstableSetSessionTitle(ctx context.Context, p acp.UnstableSetSe
 	s, owner := a.lookup(id)
 	if s == nil {
 		if a.store == nil {
-			return acp.UnstableSetSessionTitleResponse{}, unknownSession(id)
+			return acp.SetSessionTitleResponse{}, unknownSession(id)
 		}
 		meta, err := a.storedMeta(ctx, id)
 		switch {
 		case err != nil:
-			return acp.UnstableSetSessionTitleResponse{}, err
+			return acp.SetSessionTitleResponse{}, err
 		case title == "":
-			return acp.UnstableSetSessionTitleResponse{}, invalid("title is empty")
+			return acp.SetSessionTitleResponse{}, invalid("title is empty")
 		}
 		meta.Title = title
 		if err := a.store.SetMeta(ctx, meta); err != nil {
-			return acp.UnstableSetSessionTitleResponse{}, storeError(id, err)
+			return acp.SetSessionTitleResponse{}, storeError(id, err)
 		}
-		return acp.UnstableSetSessionTitleResponse{Title: title}, nil
+		return acp.SetSessionTitleResponse{Title: title}, nil
 	}
 	if title == "" {
-		return acp.UnstableSetSessionTitleResponse{}, invalid("title is empty")
+		return acp.SetSessionTitleResponse{}, invalid("title is empty")
 	}
 	if err := owner.announce(ctx, s); err != nil {
-		return acp.UnstableSetSessionTitleResponse{}, err
+		return acp.SetSessionTitleResponse{}, err
 	}
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return acp.UnstableSetSessionTitleResponse{}, unknownSession(id)
+		return acp.SetSessionTitleResponse{}, unknownSession(id)
 	}
 	s.title = title
 	s.mu.Unlock()
 	if err := a.persist(ctx, s); err != nil {
-		return acp.UnstableSetSessionTitleResponse{}, err
+		return acp.SetSessionTitleResponse{}, err
 	}
 	err := owner.send(ctx, s, acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{
 		SessionUpdate: "session_info_update", Title: &title,
 	}})
-	return acp.UnstableSetSessionTitleResponse{Title: title}, err
+	return acp.SetSessionTitleResponse{Title: title}, err
 }

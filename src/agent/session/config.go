@@ -109,47 +109,47 @@ func (a *Agent) SetSessionMode(ctx context.Context, p acp.SetSessionModeRequest)
 	return acp.SetSessionModeResponse{}, a.setOption(ctx, s, optionChange{id: ModeOption, value: Value{ID: acp.SessionConfigValueId(p.ModeId)}})
 }
 
-// UnstableSessionOptions answers with the modes and config options a new
+// SessionOptions answers with the modes and config options a new
 // session would start with. It creates nothing.
-func (a *Agent) UnstableSessionOptions(ctx context.Context, p acp.UnstableSessionOptionsRequest) (acp.UnstableSessionOptionsResponse, error) {
+func (a *Agent) SessionOptions(ctx context.Context, p acp.SessionOptionsRequest) (acp.SessionOptionsResponse, error) {
 	if err := a.ready(); err != nil {
-		return acp.UnstableSessionOptionsResponse{}, err
+		return acp.SessionOptionsResponse{}, err
 	}
 	if err := a.checkDirs(p.Cwd, p.AdditionalDirectories); err != nil {
-		return acp.UnstableSessionOptionsResponse{}, err
+		return acp.SessionOptionsResponse{}, err
 	}
 	var stored map[acp.SessionConfigId]Value
 	if p.SessionId != nil {
 		// What load or resume would answer, which needs the store.
 		if a.store == nil {
-			return acp.UnstableSessionOptionsResponse{}, invalid("sessionId needs session/load or session/resume, which are not supported")
+			return acp.SessionOptionsResponse{}, invalid("sessionId needs session/load or session/resume, which are not supported")
 		}
-		meta, err := a.storedMeta(ctx, acp.SessionId(*p.SessionId))
+		meta, err := a.storedMeta(ctx, *p.SessionId)
 		if err != nil {
-			return acp.UnstableSessionOptionsResponse{}, err
+			return acp.SessionOptionsResponse{}, err
 		}
 		if meta.Cwd != p.Cwd {
-			return acp.UnstableSessionOptionsResponse{}, cwdMismatch(p.Cwd, meta.Cwd)
+			return acp.SessionOptionsResponse{}, cwdMismatch(p.Cwd, meta.Cwd)
 		}
 		state, _, _, err := a.restore(meta, nil, nil)
 		if err != nil {
-			return acp.UnstableSessionOptionsResponse{}, err
+			return acp.SessionOptionsResponse{}, err
 		}
 		stored = state.Values
 	}
 	values, _, err := a.startValues(nil, nil, stored)
 	if err != nil {
-		return acp.UnstableSessionOptionsResponse{}, err
+		return acp.SessionOptionsResponse{}, err
 	}
 	mode := a.registry().option(ModeOption)
-	modes := &acp.UnstableSessionModeState{CurrentModeId: acp.SessionModeId(values[ModeOption].ID)}
+	modes := &acp.SessionModeState{CurrentModeId: acp.SessionModeId(values[ModeOption].ID)}
 	for _, c := range mode.Choices {
-		modes.AvailableModes = append(modes.AvailableModes, acp.UnstableSessionMode{
+		modes.AvailableModes = append(modes.AvailableModes, acp.SessionMode{
 			Id: acp.SessionModeId(c.Value), Name: c.Name, Description: optional(c.Description),
 		})
 	}
-	return acp.UnstableSessionOptionsResponse{
+	return acp.SessionOptionsResponse{
 		Modes:         modes,
-		ConfigOptions: a.registry().unstableConfigOptions(values, a.Gate().BooleanOptions()),
+		ConfigOptions: a.registry().configOptions(values, a.Gate().BooleanOptions()),
 	}, nil
 }

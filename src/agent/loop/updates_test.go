@@ -123,6 +123,16 @@ func TestUpdatesForTextThoughtsAndUsage(t *testing.T) {
 		assert.NotContains(t, wire(t, updates)[0], "cost")
 	}
 
+	// token_usage counts cached input as input, unlike transcript.Usage.
+	assert.Equal(t, []map[string]any{{
+		"sessionUpdate": "token_usage",
+		"model":         "opus",
+		"usage": map[string]any{
+			"inputTokens": float64(5210), "outputTokens": float64(90), "totalTokens": float64(5300),
+			"cachedReadTokens": float64(5000), "cachedWriteTokens": float64(200),
+		},
+	}}, wire(t, []acp.SessionUpdate{loop.TokenUsage(usage)}))
+
 	usage.Model = "unknown-model"
 	assert.Empty(t, kinds(transcript.Item{Usage: &usage}), "no context size is made up for a model without one")
 }

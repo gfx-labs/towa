@@ -160,7 +160,7 @@ func (acpClient) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitReq
 	return acp.WaitForTerminalExitResponse{}, errNotOffered
 }
 
-func (acpClient) UnstableAuthStatusUpdate(context.Context, acp.UnstableAuthStatusUpdateNotification) error {
+func (acpClient) AuthStatusUpdate(context.Context, acp.AuthStatusUpdateNotification) error {
 	return nil
 }
 

@@ -17,9 +17,9 @@ type spendKey struct{}
 // run at the same time. It reports false outside a call the loop
 // dispatched, where there is no turn to charge.
 func Spend(ctx context.Context, u transcript.Usage) bool {
-	add, ok := ctx.Value(spendKey{}).(func(transcript.Usage))
+	add, ok := ctx.Value(spendKey{}).(func(context.Context, transcript.Usage))
 	if ok {
-		add(u)
+		add(ctx, u)
 	}
 	return ok
 }
@@ -30,10 +30,25 @@ func (tn *turn) add(u transcript.Usage) {
 	tn.spent.Add(u)
 }
 
+// spend counts usage the turn's tools reported and tells the client.
+func (tn *turn) spend(ctx context.Context, u transcript.Usage) {
+	tn.add(u)
+	tn.tokenUsage(ctx, u)
+}
+
+// tokenUsage sends a token_usage update to a client that advertised them.
+func (tn *turn) tokenUsage(ctx context.Context, u transcript.Usage) {
+	update := TokenUsage(u)
+	if tn.t.Sendable != nil && tn.t.Sendable(update) {
+		tn.send(ctx, update)
+	}
+}
+
 // usage counts one model request of the turn and shows the client its usage
 // with the session's cost so far.
 func (tn *turn) usage(ctx context.Context, u transcript.Usage) {
 	tn.add(u)
+	tn.tokenUsage(ctx, u)
 	if update, ok := tn.mapper.Usage(u, tn.cost.Add(u)); ok {
 		tn.send(ctx, acp.SessionUpdate{UsageUpdate: &update})
 	}

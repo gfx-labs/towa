@@ -29,6 +29,8 @@ func (g Gate) Sendable(update acp.SessionUpdate) bool {
 		return session != nil && session.Notices != nil
 	case update.CompactionUpdate != nil, update.CompactionSummaryChunk != nil:
 		return session != nil && session.Compaction != nil
+	case update.TokenUsage != nil:
+		return session != nil && session.TokenUsage != nil
 	case update.PlanUpdate != nil, update.PlanRemoved != nil:
 		return g.client.Plan != nil
 	case update.SubagentUpdate != nil, update.SessionMessage != nil, update.SessionMessageChunk != nil:

@@ -236,6 +236,28 @@ func (m Mapper) Usage(u transcript.Usage, total *acp.Cost) (acp.SessionUsageUpda
 	}, true
 }
 
+// TokenUsage is the token_usage update for model requests' usage. ACP's
+// inputTokens includes the cache counts, which transcript.Usage keeps apart.
+func TokenUsage(u transcript.Usage) acp.SessionUpdate {
+	input := int(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens)
+	output := int(u.OutputTokens)
+	usage := acp.Usage{TotalTokens: input + output, InputTokens: &input, OutputTokens: &output}
+	if u.CacheReadTokens != 0 {
+		usage.CachedReadTokens = new(int(u.CacheReadTokens))
+	}
+	if u.CacheWriteTokens != 0 {
+		usage.CachedWriteTokens = new(int(u.CacheWriteTokens))
+	}
+	if u.ThoughtTokens != 0 {
+		usage.ThoughtTokens = new(int(u.ThoughtTokens))
+	}
+	update := &acp.SessionUpdateTokenUsage{Usage: usage}
+	if u.Model != "" {
+		update.Model = &u.Model
+	}
+	return acp.SessionUpdate{TokenUsage: update}
+}
+
 // Cost sums what a session's model requests cost, for the cumulative cost
 // a usage update carries. The sum is known only while every request had a
 // price, all in one currency: a request without one makes it unknown.

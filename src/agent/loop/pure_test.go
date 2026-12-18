@@ -50,8 +50,8 @@ func TestExceededNamesTheLimitThatIsUsedUp(t *testing.T) {
 	assert.Equal(t, &harness.Stop{Kind: harness.StopLimit, Limit: config.KeyMaxWall}, result.Stop)
 	// The totals: input excludes the cache counts, the total includes them.
 	require.NotNil(t, result.Usage)
-	assert.Equal(t, 150, result.Usage.InputTokens)
-	assert.Equal(t, 100, result.Usage.OutputTokens)
+	assert.Equal(t, 150, *result.Usage.InputTokens)
+	assert.Equal(t, 100, *result.Usage.OutputTokens)
 	assert.Equal(t, 849, *result.Usage.CachedReadTokens)
 	assert.Equal(t, 1, *result.Usage.CachedWriteTokens)
 	assert.Nil(t, result.Usage.ThoughtTokens)

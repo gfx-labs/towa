@@ -170,7 +170,7 @@ func TestATurnTokenLimitStopsBeforeTheNextRequest(t *testing.T) {
 	require.NotNil(t, observed.Turn.Sendable)
 	assert.False(t, observed.Turn.Sendable(acp.SessionUpdate{}))
 	require.NotNil(t, result.Usage)
-	assert.Positive(t, result.Usage.InputTokens)
+	assert.Positive(t, *result.Usage.InputTokens)
 	assert.Equal(t, 1, f.Served())
 	_, log := entries(t, f.Store, turn.SessionID)
 	require.NotEmpty(t, log)
@@ -185,6 +185,7 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	parent := acp.SessionId(uuid.NewV7().String())
 	turn := f.Turn(id, c.update)
 	turn.ParentID = parent
+	turn.Sendable = func(u acp.SessionUpdate) bool { return u.TokenUsage != nil }
 
 	// The loop resolves once, with the session's name as it is, not a
 	// provider's own model name. The resolver owns the default.
@@ -253,13 +254,14 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	assert.Equal(t, call.ID, answer.CallID)
 	assert.Equal(t, text, result.Final)
 	assert.Equal(t, usage.Usage(), result.Usage, "the response totals are the sum of the requests the store holds")
-	assert.Positive(t, result.Usage.InputTokens)
-	assert.Positive(t, result.Usage.OutputTokens)
+	assert.Positive(t, *result.Usage.InputTokens)
+	assert.Positive(t, *result.Usage.OutputTokens)
 
 	var shown strings.Builder
 	var callUpdate *acp.SessionUpdateToolCall
 	var described, lastTool *acp.SessionToolCallUpdate
 	var usages []acp.SessionUsageUpdate
+	var tokens []acp.SessionUpdateTokenUsage
 	for _, u := range c.updates {
 		switch {
 		case u.AgentMessageChunk != nil:
@@ -275,6 +277,8 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 			lastTool = u.ToolCallUpdate
 		case u.UsageUpdate != nil:
 			usages = append(usages, *u.UsageUpdate)
+		case u.TokenUsage != nil:
+			tokens = append(tokens, *u.TokenUsage)
 		default:
 			t.Fatalf("unexpected update: %+v", u)
 		}
@@ -301,6 +305,21 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 		assert.EqualValues(t, looptest.ContextSize, u.Size)
 		assert.Positive(t, u.Used)
 	}
+	// One token_usage per request. ACP's inputTokens includes the cache
+	// counts, and totalTokens is input plus output.
+	require.Len(t, tokens, 2)
+	var input, total int
+	for _, u := range tokens {
+		require.NotNil(t, u.Model)
+		assert.Equal(t, looptest.Model, *u.Model)
+		require.NotNil(t, u.Usage.InputTokens)
+		require.NotNil(t, u.Usage.OutputTokens)
+		assert.Equal(t, *u.Usage.InputTokens+*u.Usage.OutputTokens, u.Usage.TotalTokens)
+		input += *u.Usage.InputTokens
+		total += u.Usage.TotalTokens
+	}
+	assert.EqualValues(t, usage.Sent(), input)
+	assert.EqualValues(t, usage.Sent()+usage.OutputTokens, total)
 }
 
 func TestACancelMidStreamStoresAnInterruptionAndNotTheUnfinishedText(t *testing.T) {

@@ -64,7 +64,7 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	stop := attribute.String("acp.stop_reason", string(result.StopReason))
 	span.SetAttributes(stop)
 	a.turns.Add(ctx, 1, metric.WithAttributes(stop))
-	resp := acp.PromptResponse{StopReason: result.StopReason, Usage: result.Usage}
+	resp := acp.PromptResponse{StopReason: result.StopReason}
 	if result.Stop != nil {
 		resp.Meta = harness.Meta(nil, harness.Addition{Stop: result.Stop})
 	}

@@ -45,5 +45,5 @@ func (tn *turn) toolContext(ctx context.Context) context.Context {
 	t.Limits = &limits
 	t.Update = tn.update
 	ctx = context.WithValue(ctx, invocationKey{}, Invocation{Turn: t, Loop: tn.l})
-	return context.WithValue(ctx, spendKey{}, tn.add)
+	return context.WithValue(ctx, spendKey{}, tn.spend)
 }
