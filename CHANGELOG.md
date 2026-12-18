@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.0](https://github.com/gfx-labs/towa/compare/v0.14.1...v0.15.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* a client that omits a required field such as sessionId, or sends it empty, is answered with -32602.
+
+### Features
+
+* move to go-acp v0.4.0 ([53c6186](https://github.com/gfx-labs/towa/commit/53c6186661257e40e1307ee6560d2b6bd94ffb95))
+
 ## [0.14.1](https://github.com/gfx-labs/towa/compare/v0.14.0...v0.14.1) (2026-12-18)
 
 
