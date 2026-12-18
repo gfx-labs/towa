@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.14.0](https://github.com/gfx-labs/towa/compare/v0.13.0...v0.14.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* move to go-acp v0.3.0 and report token usage as token_usage updates
+
+### Features
+
+* move to go-acp v0.3.0 and report token usage as token_usage updates ([580f96a](https://github.com/gfx-labs/towa/commit/580f96a9512203caf1fbcc8b4e4493ae7560dbc6))
+* switch the session's model to the entry that answered after a rate limit ([a4d05f2](https://github.com/gfx-labs/towa/commit/a4d05f27023dde978bb0de4acab15c3a291ccf11))
+
+
+### Bug fixes
+
+* **models:** skip entries whose account model list failed to load when fallback can run ([#36](https://github.com/gfx-labs/towa/issues/36)) ([bdefcbb](https://github.com/gfx-labs/towa/commit/bdefcbb3ae35f8de245f0a3810d2ac1b4e24404d))
+
 ## [0.13.0](https://github.com/gfx-labs/towa/compare/v0.12.0...v0.13.0) (2026-12-11)
 
 
