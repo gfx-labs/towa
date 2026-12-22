@@ -17,6 +17,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
+	"github.com/gfx-labs/towa/src/agent/subagent"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
@@ -27,10 +28,14 @@ import (
 	"github.com/gfx-labs/towa/src/support/httpclient"
 )
 
-// After a rate limit moves a request to the next entry and that entry
-// answers, the session switches to that entry's model, and the turn's later
-// requests go to it without asking the limited one again.
-func TestTheSessionSwitchesToTheModelThatAnsweredAfterARateLimit(t *testing.T) {
+// limitedName and recordedName are the configured models of rateLimited.
+const limitedName, recordedName = "limited:local/limited-model", ProviderID + ":local/" + Model
+
+// rateLimited returns a loop whose first entry answers every request with a
+// 429 and whose second replays ReadTurn, a turn for it, and the count of
+// requests the first entry got.
+func rateLimited(t *testing.T) (*loop.Loop, loop.Turn, *atomic.Int64) {
+	t.Helper()
 	var limitedRequests atomic.Int64
 	limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		limitedRequests.Add(1)
@@ -70,7 +75,6 @@ func TestTheSessionSwitchesToTheModelThatAnsweredAfterARateLimit(t *testing.T) {
 		TokenTimeout: time.Minute,
 	})
 	require.NoError(t, err)
-	const limitedName, recordedName = "limited:local/limited-model", ProviderID + ":local/" + Model
 	routed, err := router.New(router.Options{Chain: []router.Entry{
 		{Name: limitedName, Provider: limitedClient, ProviderID: "limited", Account: Account, Model: "limited-model"},
 		{Name: recordedName, Provider: recorded, ProviderID: ProviderID, Account: Account, Model: ReadTurn.Model},
@@ -89,13 +93,37 @@ func TestTheSessionSwitchesToTheModelThatAnsweredAfterARateLimit(t *testing.T) {
 	}
 	f := &Fixture{Cwd: cwd, scenario: ReadTurn}
 	turn := f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	return l, turn, &limitedRequests
+}
+
+// After a rate limit moves a request to the next entry and that entry
+// answers, the session switches to that entry's model, and the turn's later
+// requests go to it without asking the limited one again.
+func TestTheSessionSwitchesToTheModelThatAnsweredAfterARateLimit(t *testing.T) {
+	l, turn, limitedRequests := rateLimited(t)
 	var switched []string
 	turn.SwitchModel = func(_ context.Context, name string) error {
 		switched = append(switched, name)
 		return nil
 	}
-	_, err = l.Run(t.Context(), turn)
+	_, err := l.Run(t.Context(), turn)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), limitedRequests.Load())
 	require.Equal(t, []string{recordedName}, switched)
+}
+
+// A subagent that falls back after a rate limit leaves the model of the
+// session that started it alone.
+func TestASubagentsFallbackDoesNotSwitchItsParent(t *testing.T) {
+	l, parent, limitedRequests := rateLimited(t)
+	parent.SwitchModel = func(_ context.Context, name string) error {
+		t.Errorf("the parent was switched to %s", name)
+		return nil
+	}
+	spawner, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1}})
+	require.NoError(t, err)
+	result, err := spawner.Run(t.Context(), subagent.Parent{Loop: l, Turn: parent}, subagent.Input{Prompt: ReadTurn.Prompt})
+	require.NoError(t, err)
+	require.Contains(t, result.Final, "7421")
+	require.Equal(t, int64(1), limitedRequests.Load())
 }

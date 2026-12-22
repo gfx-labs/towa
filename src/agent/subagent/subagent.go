@@ -220,6 +220,9 @@ func (s *Spawner) Run(ctx context.Context, parent Parent, in Input) (Result, err
 		// The parent's effort was chosen from its own model's efforts.
 		child.Effort = ""
 	}
+	// A child that falls back to another model stays on it by itself. The
+	// parent's session keeps the model it chose.
+	child.SwitchModel = nil
 	child.Update = shown.update
 	// The view takes every update and picks what it shows.
 	child.Sendable = func(acp.SessionUpdate) bool { return true }
