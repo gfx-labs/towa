@@ -15,6 +15,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
 )
 
@@ -71,6 +72,8 @@ type Input struct {
 	// Description says in a few words what the child is for. It is not
 	// sent to the child. The caller titles its tool call with it.
 	Description string
+	// Jobs is the child's Turn.Jobs.
+	Jobs *jobs.Set
 }
 
 // Result is a subagent the model ended.
@@ -214,6 +217,7 @@ func (s *Spawner) Run(ctx context.Context, parent Parent, in Input) (Result, err
 	child := parent.Turn
 	child.SessionID = acp.SessionId(uuid.NewV7().String())
 	child.ParentID = parent.Turn.SessionID
+	child.Jobs = in.Jobs
 	child.Prompt = []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: in.Prompt}}}
 	child.Model = model
 	if model != parent.Turn.Model {

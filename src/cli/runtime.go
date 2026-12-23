@@ -226,8 +226,11 @@ func (f *runtimeFactory) Open(ctx context.Context, base loop.Turn) (session.Runt
 func (f *runtimeFactory) open(ctx context.Context, base loop.Turn) (*sessionRuntime, error) {
 	g := f.current.Load()
 	r := &sessionRuntime{
-		factory: f, reads: &core.ReadTracker{}, jobs: jobs.NewSet(),
+		factory: f, reads: &core.ReadTracker{}, jobs: base.Jobs,
 		kept: loop.NewKept(time.Duration(g.cfg.Session.KeepHistorySeconds) * time.Second),
+	}
+	if r.jobs == nil {
+		r.jobs = jobs.NewSet()
 	}
 	var taken []string
 	if len(g.cfg.Models) != 0 {
@@ -443,7 +446,7 @@ func (f *generation) assembleTools(ctx context.Context, s turnSetup) (toolset.Re
 	if err != nil {
 		return toolset.Result{}, err
 	}
-	additional, err := f.extraTools(s.loaded)
+	additional, err := f.extraTools(s)
 	if err != nil {
 		return toolset.Result{}, err
 	}
@@ -589,7 +592,7 @@ func toolSections(set tools.Set, hostedSearch, hostedImage, imageEnabled bool) (
 	return listed, append(rules, agentctx.GeneralRules...)
 }
 
-func (f *generation) extraTools(loaded *agentctx.Loaded) ([]toolset.Extra, error) {
+func (f *generation) extraTools(s turnSetup) ([]toolset.Extra, error) {
 	var out []toolset.Extra
 	add := func(name string, tool tools.Tool, err error) error {
 		if err != nil {
@@ -617,7 +620,7 @@ func (f *generation) extraTools(loaded *agentctx.Loaded) ([]toolset.Extra, error
 		}
 	}
 	if f.cfg.Context.SkillsEnabled {
-		skills := loaded.Skills
+		skills := s.loaded.Skills
 		if skills == nil {
 			skills = []agentctx.Skill{}
 		}
@@ -644,8 +647,12 @@ func (f *generation) extraTools(loaded *agentctx.Loaded) ([]toolset.Extra, error
 		}
 	}
 	if f.cfg.Subagents.MaxDepth != 0 {
-		tool, err := extras.Subagent(f.spawner, f)
+		tool, err := extras.Subagent(f.spawner, f, s.jobs)
 		if err := add(extras.NameSubagent, tool, err); err != nil {
+			return nil, err
+		}
+		tool, err = extras.MessageAgent(s.jobs, s.turn.ParentID != "")
+		if err := add(extras.NameMessageAgent, tool, err); err != nil {
 			return nil, err
 		}
 	}

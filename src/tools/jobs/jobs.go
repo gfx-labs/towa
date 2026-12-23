@@ -1,4 +1,5 @@
-// Package jobs runs a session's background commands. Each writes its
+// Package jobs runs a session's background work: its commands and its
+// subagents, with the messages between agents. Each command writes its
 // output to a file in a directory of the session's own under the system's
 // temporary directory ($TMPDIR, or /tmp), so a command's output is on disk
 // and not in memory, and the model is given its absolute path.
@@ -24,17 +25,21 @@ import (
 // told about it.
 type Render func(job *Job, run shell.Result, err error) (transcript.Outcome, string)
 
-// Job is one background command.
+// Job is one background command or subagent.
 type Job struct {
 	// ID is the name the model uses for the job.
 	ID string
 	// CallID is the tool call the client was sent for the call that
 	// started it. Its end is reported under this id.
 	CallID string
-	// Label is the call's description, or its command when it has none.
+	// Label is the call's description, or what stands in for one.
 	Label string
 	// Path is the absolute path of the file the output is written to.
+	// Empty for a subagent.
 	Path string
+	// Inbox is a subagent's own set, where messages to it go. Nil for a
+	// command.
+	Inbox *Set
 
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -42,6 +47,8 @@ type Job struct {
 	report  string
 	// reported is guarded by the Set's mutex.
 	reported bool
+	// asking is guarded by the Set's mutex.
+	asking *question
 }
 
 // Done is closed when the command has ended and its report is ready.
@@ -77,13 +84,18 @@ func (j *Job) Tail(maxBytes int64) (tail string, size int64, err error) {
 	return strings.ToValidUTF8(string(buf), "\uFFFD"), size, nil
 }
 
-// Set is the background commands of one session.
+// Set is the background work of one session and the messages sent to it.
 type Set struct {
 	mu   sync.Mutex
 	dir  string
 	n    int
 	list []*Job
-	// ended is signalled when a job ends, so that Next wakes.
+	// agents counts the subagents started, for their ids.
+	agents int
+	// messages were sent to the session and not read.
+	messages []Message
+	// ended is signalled when a job ends or a message comes, so that Next
+	// and Ask wake.
 	ended  chan struct{}
 	closed bool
 }
@@ -133,41 +145,51 @@ func (s *Set) Start(ctx context.Context, env tools.Env, cfg config.Tools, callID
 		}
 		j.outcome, j.report = render(j, run, err)
 		close(j.done)
-		select {
-		case s.ended <- struct{}{}:
-		default:
-		}
+		s.wake()
 	}()
 	return j, nil
 }
 
-// Get returns the job the model names.
+func (s *Set) wake() {
+	select {
+	case s.ended <- struct{}{}:
+	default:
+	}
+}
+
+// Get returns the command the model names.
 func (s *Set) Get(id string) (*Job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.list {
-		if j.ID == id {
+		if j.Inbox == nil && j.ID == id {
 			return j, true
 		}
 	}
 	return nil, false
 }
 
-// IDs returns the ids of all jobs, in the order they started.
+// IDs returns the ids of all commands, in the order they started.
 func (s *Set) IDs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ids := make([]string, len(s.list))
-	for i, j := range s.list {
-		ids[i] = j.ID
+	var ids []string
+	for _, j := range s.list {
+		if j.Inbox == nil {
+			ids = append(ids, j.ID)
+		}
 	}
 	return ids
 }
 
-// Unreported reports whether a job ended that the model was not told about.
+// Unreported reports whether a job ended that the model was not told
+// about, or a message waits for it.
 func (s *Set) Unreported() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.messages) > 0 {
+		return true
+	}
 	for _, j := range s.list {
 		if !j.reported && ended(j) {
 			return true
@@ -199,7 +221,9 @@ func (s *Set) Take() []*Job {
 	return out
 }
 
-// Next waits until a job ended that was not reported, or no job runs.
+// Next waits until there is something to tell the model, a job that ended
+// or a message, or no job runs. It is called when the model ended its
+// response, so a subagent still waiting for a reply is told there is none.
 func (s *Set) Next(ctx context.Context) error {
 	for {
 		if s.ready() {
@@ -216,6 +240,9 @@ func (s *Set) Next(ctx context.Context) error {
 func (s *Set) ready() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.messages) > 0 {
+		return true
+	}
 	running := false
 	for _, j := range s.list {
 		switch {
@@ -225,6 +252,7 @@ func (s *Set) ready() bool {
 			return true
 		}
 	}
+	s.releaseAsking()
 	return !running
 }
 

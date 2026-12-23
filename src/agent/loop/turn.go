@@ -20,6 +20,7 @@ import (
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/provider/router"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/repair"
 	"github.com/gfx-labs/towa/src/tools/todo"
 	"github.com/gfx-labs/towa/src/transcript"
@@ -93,10 +94,10 @@ func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 	if l.o.Jobs != nil {
 		// No job outlives its turn. The model learns how the ones it was
 		// not told about ended at the start of the next turn, and the client
-		// before the prompt returns.
+		// before the prompt returns. A message nobody read stays in the set.
 		l.o.Jobs.StopAll()
 		if err == nil {
-			err = tn.reportJobs(ctx)
+			err = tn.report(ctx, l.o.Jobs.Take(), nil)
 		}
 	}
 	// Every entry in tn.entries was stored, so after a turn without an
@@ -302,12 +303,16 @@ func (tn *turn) step(ctx context.Context, session hooks.Session, system []provid
 	if result, done, err := tn.ended(ctx, nil); done {
 		return result, true, err
 	}
+	tn.spentMu.Lock()
 	tn.spent.Wall = tn.l.o.Now().Sub(tn.started)
+	tn.spentMu.Unlock()
 	if key, over := Exceeded(tn.limits, tn.snapshot()); over {
 		return LimitResult(key, tn.snapshot()), true, nil
 	}
-	if err := tn.reportJobs(ctx); err != nil {
-		return Result{}, true, err
+	if set := tn.l.o.Jobs; set != nil {
+		if err := tn.report(ctx, set.Take(), set.TakeMessages()); err != nil {
+			return Result{}, true, err
+		}
 	}
 
 	resp, streamErr := tn.stream(ctx, system)
@@ -383,7 +388,7 @@ func (tn *turn) discard(ctx context.Context, resp *Response) error {
 			return err
 		}
 	}
-	return tn.sendErr
+	return tn.sendFailure()
 }
 
 // notRun tells the client that a call it was shown did not run.
@@ -434,7 +439,7 @@ func (tn *turn) record(ctx context.Context, resp *Response, streamErr error) err
 	if err := tn.append(ctx, stored...); err != nil {
 		return err
 	}
-	return tn.sendErr
+	return tn.sendFailure()
 }
 
 // stopped handles a response the model ended: the stop hook may send the
@@ -463,9 +468,9 @@ func (tn *turn) stopped(ctx context.Context, session hooks.Session, stop provide
 	return tn.continueWith(ctx, decision.Reason)
 }
 
-// awaitJobs keeps a turn the model ended going while its background
-// commands run: it waits for the next to end, and the next request tells
-// the model how it ended.
+// awaitJobs keeps a turn the model ended going while its background work
+// runs: it waits for the next to end or to send a message, and the next
+// request tells the model.
 func (tn *turn) awaitJobs(ctx context.Context, reason acp.StopReason) (Result, bool, error) {
 	if err := tn.l.o.Jobs.Next(ctx); err != nil {
 		if result, done, endErr := tn.ended(ctx, nil); done {
@@ -479,15 +484,12 @@ func (tn *turn) awaitJobs(ctx context.Context, reason acp.StopReason) (Result, b
 	return Result{}, false, nil
 }
 
-// reportJobs tells the model how the background commands it was not told
-// about ended.
-func (tn *turn) reportJobs(ctx context.Context) error {
-	if tn.l.o.Jobs == nil {
-		return nil
-	}
-	ended := tn.l.o.Jobs.Take()
-	if len(ended) == 0 {
-		return nil
+// report tells the model how the background work it was not told about
+// ended, and what other agents sent it.
+func (tn *turn) report(ctx context.Context, ended []*jobs.Job, messages []jobs.Message) error {
+	var items []transcript.Item
+	if len(messages) > 0 {
+		items = append(items, harnessText(messagesPrefix+MessageText(messages)))
 	}
 	reports := make([]string, len(ended))
 	for i, job := range ended {
@@ -504,7 +506,26 @@ func (tn *turn) reportJobs(ctx context.Context) error {
 			Content: []acp.ToolCallContent{tools.TextContent(report)},
 		}})
 	}
-	return tn.append(ctx, harnessText(jobsPrefix+strings.Join(reports, "\n\n")))
+	if len(reports) > 0 {
+		items = append(items, harnessText(jobsPrefix+strings.Join(reports, "\n\n")))
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return tn.append(ctx, items...)
+}
+
+// MessageText is messages as their receiver's model reads them.
+func MessageText(messages []jobs.Message) string {
+	texts := make([]string, len(messages))
+	for i, m := range messages {
+		asks := ""
+		if m.Asks {
+			asks = " (waiting for your reply)"
+		}
+		texts[i] = fmt.Sprintf("From %s%s:\n%s", m.From, asks, m.Text)
+	}
+	return strings.Join(texts, "\n\n")
 }
 
 // pokeTodos ends the turn, unless it ended by itself with todo items
@@ -568,9 +589,10 @@ func (tn *turn) dispatch(ctx context.Context, calls []transcript.ToolCall) (Resu
 	if err := tn.append(ctx, results...); err != nil {
 		return Result{}, true, err
 	}
+	sendErr := tn.sendFailure()
 	switch {
-	case tn.sendErr != nil:
-		return Result{}, true, tn.sendErr
+	case sendErr != nil:
+		return Result{}, true, sendErr
 	case done.Err != nil:
 		return Result{}, true, done.Err
 	case done.OverLimit:

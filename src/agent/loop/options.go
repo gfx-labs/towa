@@ -41,9 +41,10 @@ type Options struct {
 	// Hooks runs the configured hooks. It may have none.
 	Hooks  *hooks.Runner
 	Logger *slog.Logger
-	// Jobs are the session's background commands. A turn the model ends
-	// while one runs waits for it, and no job outlives the turn that
-	// started it. Nil when the session has none.
+	// Jobs are the session's background commands and subagents, and the
+	// messages sent to it. A turn the model ends while one runs waits for
+	// it, and no job outlives the turn that started it. Nil when the
+	// session has none.
 	Jobs *jobs.Set
 	// Kept holds the session's entries between turns. Nil reads the whole
 	// log at the start of every turn.

@@ -19,6 +19,7 @@ import (
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
 	"github.com/stretchr/testify/require"
 )
@@ -67,7 +68,7 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 				}
 				return childLoop.Run(ctx, turn)
 			})
-			tool, err := extras.Subagent(spawner, childRunner)
+			tool, err := extras.Subagent(spawner, childRunner, jobs.NewSet())
 			require.NoError(t, err)
 			input, err := json.Marshal(map[string]string{"prompt": looptest.ReadTurn.Prompt, "description": "Read launch code"})
 			require.NoError(t, err)
@@ -172,7 +173,7 @@ func TestSubagentCallsOfOneResponseRunTogether(t *testing.T) {
 		child := <-children
 		turn.Cwd = child.Cwd
 		return child.Loop.Run(ctx, turn)
-	}))
+	}), jobs.NewSet())
 	require.NoError(t, err)
 
 	parentID := acp.SessionId(uuid.NewV7().String())
@@ -200,6 +201,106 @@ func TestSubagentCallsOfOneResponseRunTogether(t *testing.T) {
 		require.Equal(t, transcript.OutcomeCompleted, result.Outcome, "%v", result.Parts)
 		require.Contains(t, result.Parts[0].Text, "7421")
 	}
+}
+
+// A background child and its parent exchange messages while the child runs.
+// A question the parent leaves unanswered does not hold the child up, and a
+// message the child never read is given back with its result.
+func TestABackgroundSubagentAndItsParentExchangeMessages(t *testing.T) {
+	parent := looptest.Replay(t, looptest.ReadTurn)
+	spawner, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1}})
+	require.NoError(t, err)
+	jobSet := jobs.NewSet()
+	send := func(ctx context.Context, own *jobs.Set, input string) (transcript.Outcome, string) {
+		tool, err := extras.MessageAgent(own, false)
+		require.NoError(t, err)
+		result, err := tool.Run(ctx, tools.Call{Input: jsontext.Value(input)})
+		require.NoError(t, err)
+		return result.Outcome, result.Parts[0].Text
+	}
+	replies, end := make(chan string), make(chan struct{})
+	tool, err := extras.Subagent(spawner, childRuntime(func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+		for range 2 {
+			_, reply := send(ctx, turn.Jobs, `{"to":"parent","message":"which port?","wait_for_reply":true}`)
+			replies <- reply
+		}
+		<-end
+		return loop.Result{StopReason: acp.StopReasonEndTurn, Final: "done"}, nil
+	}), jobSet)
+	require.NoError(t, err)
+
+	asked := false
+	turn := parent.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+		asked = true
+		current, _ := loop.Current(ctx)
+		started, err := tool.Run(ctx, tools.Call{
+			Input: jsontext.Value(`{"prompt":"work","run_in_background":true}`), Env: tools.Env{SessionID: current.Turn.SessionID},
+		})
+		require.NoError(t, err)
+		require.Contains(t, started.Parts[0].Text, "agent1")
+
+		require.NoError(t, jobSet.Next(ctx))
+		questions := jobSet.TakeMessages()
+		require.Len(t, questions, 1)
+		require.Contains(t, questions[0].Text, "which port?")
+		outcome, _ := send(ctx, jobSet, `{"to":"agent1","message":"port 7421"}`)
+		require.Equal(t, transcript.OutcomeCompleted, outcome)
+		require.Contains(t, <-replies, "port 7421")
+
+		// The second question is read, and the parent ends its response.
+		require.NoError(t, jobSet.Next(ctx))
+		require.Len(t, jobSet.TakeMessages(), 1)
+		waited := make(chan error, 1)
+		go func() { waited <- jobSet.Next(ctx) }()
+		require.NotContains(t, <-replies, "port")
+
+		outcome, _ = send(ctx, jobSet, `{"to":"agent1","message":"too late"}`)
+		require.Equal(t, transcript.OutcomeCompleted, outcome)
+		close(end)
+		require.NoError(t, <-waited)
+		ended := jobSet.Take()
+		require.Len(t, ended, 1)
+		outcome, report := ended[0].Report()
+		require.Equal(t, transcript.OutcomeCompleted, outcome)
+		require.Contains(t, report, "too late")
+
+		outcome, _ = send(ctx, jobSet, `{"to":"agent1","message":"hello"}`)
+		require.Equal(t, transcript.OutcomeFailed, outcome, "the subagent has ended")
+		return true, nil
+	}
+	_, err = parent.Loop.Run(t.Context(), turn)
+	require.NoError(t, err)
+	require.True(t, asked)
+}
+
+// A parent that waits for its child cannot reply, so the child's wait is
+// refused at once.
+func TestAForegroundSubagentCannotWaitForAReply(t *testing.T) {
+	parent := looptest.Replay(t, looptest.ReadTurn)
+	spawner, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1}})
+	require.NoError(t, err)
+	jobSet := jobs.NewSet()
+	tool, err := extras.Subagent(spawner, childRuntime(func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+		message, err := extras.MessageAgent(turn.Jobs, true)
+		require.NoError(t, err)
+		result, err := message.Run(ctx, tools.Call{Input: jsontext.Value(`{"to":"parent","message":"which port?","wait_for_reply":true}`)})
+		require.NoError(t, err)
+		require.Equal(t, transcript.OutcomeFailed, result.Outcome)
+		return loop.Result{StopReason: acp.StopReasonEndTurn, Final: "done"}, nil
+	}), jobSet)
+	require.NoError(t, err)
+	turn := parent.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+		current, _ := loop.Current(ctx)
+		result, err := tool.Run(ctx, tools.Call{Input: jsontext.Value(`{"prompt":"work"}`), Env: tools.Env{SessionID: current.Turn.SessionID}})
+		require.NoError(t, err)
+		require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
+		require.False(t, jobSet.Unreported(), "the result is in the call, and nothing was sent")
+		return true, nil
+	}
+	_, err = parent.Loop.Run(t.Context(), turn)
+	require.NoError(t, err)
 }
 
 type childRuntime func(context.Context, loop.Turn) (loop.Result, error)

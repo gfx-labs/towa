@@ -9,6 +9,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/tools/jobs"
 )
 
 // Result is how a turn ended.
@@ -84,6 +85,10 @@ type Turn struct {
 	// written to the store when the turn creates the session, and must then
 	// be a UUID. It is not read for a session that exists.
 	ParentID acp.SessionId
+	// Jobs is the background work of a subagent's session, made by the
+	// call that starts it so that messages reach it. Nil for a session the
+	// client opened, whose runtime makes its own.
+	Jobs *jobs.Set
 	// Limits replaces the configured limits for this turn when it is set:
 	// a session's own from session/new, or the ones a parent gives a
 	// subagent. The caller validates them.

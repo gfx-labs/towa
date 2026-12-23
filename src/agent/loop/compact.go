@@ -159,5 +159,5 @@ func (tn *turn) applyCompaction(ctx context.Context, effects []transcript.Item) 
 			}
 		}
 	}
-	return tn.sendErr
+	return tn.sendFailure()
 }

@@ -50,8 +50,8 @@ func (tn *turn) stream(ctx context.Context, system []provider.SystemBlock) (*Res
 		for _, update := range updates {
 			tn.send(ctx, update)
 		}
-		if tn.sendErr != nil {
-			return resp, tn.sendErr
+		if err := tn.sendFailure(); err != nil {
+			return resp, err
 		}
 		if resp.Stop != "" {
 			return resp, nil

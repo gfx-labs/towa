@@ -30,7 +30,7 @@ type Subagents struct {
 	// session the client opened, counting the subagent. 1 lets a session
 	// start subagents that start none. 0 lets no session start one, and
 	// leaves the tool out.
-	MaxDepth int `name:"max_depth" default:"0" validate:"gte=0" help:"Sessions that may stand between a subagent and the session the client opened, counting the subagent. 1 gives the model the subagent tool. 0 lets no session start one."`
+	MaxDepth int `name:"max_depth" default:"0" validate:"gte=0" help:"Sessions that may stand between a subagent and the session the client opened, counting the subagent. 1 gives the model the subagent and message_agent tools. 0 lets no session start one."`
 	// MaxConcurrent is how many subagents may run at once in the process,
 	// at every depth together. A call over it is refused and does not
 	// wait. 0 means no limit.

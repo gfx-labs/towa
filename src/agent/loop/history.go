@@ -27,8 +27,11 @@ const (
 	textNested       = "A %s call cannot hold another one."
 	textLimit        = "The tool call was not run: the turn reached %s."
 	// jobsPrefix starts the message that tells the model how background
-	// commands ended. It is the harness speaking, as the todo poke is.
-	jobsPrefix = "[auto] Background commands ended:\n\n"
+	// work ended. It is the harness speaking, as the todo poke is.
+	jobsPrefix = "[auto] Background work ended:\n\n"
+	// messagesPrefix starts the message that gives the model what other
+	// agents sent it.
+	messagesPrefix = "[auto] Messages from other agents:\n\n"
 )
 
 func result(call transcript.ToolCall, outcome transcript.Outcome, text string) transcript.ToolResult {

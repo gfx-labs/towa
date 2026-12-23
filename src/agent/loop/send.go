@@ -26,6 +26,14 @@ func (tn *turn) send(ctx context.Context, update acp.SessionUpdate) {
 	_ = tn.update(ctx, update)
 }
 
+// sendFailure is the kept failure. A background subagent sends updates
+// while the turn goes on, so it is read under the lock.
+func (tn *turn) sendFailure() error {
+	tn.sendMu.Lock()
+	defer tn.sendMu.Unlock()
+	return tn.sendErr
+}
+
 func (tn *turn) update(ctx context.Context, update acp.SessionUpdate) error {
 	tn.sendMu.Lock()
 	defer tn.sendMu.Unlock()
