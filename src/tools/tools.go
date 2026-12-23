@@ -31,6 +31,11 @@ type Tool struct {
 	// Effect is the most the tool can do. Ask mode asks the client before
 	// running a tool that writes or executes.
 	Effect Effect
+	// Concurrent says calls of this tool may run at the same time as each
+	// other though they write or execute. The model is told so and keeps
+	// their work apart. They still run apart from every other call that
+	// Effect puts them in conflict with.
+	Concurrent bool
 	// Describe says how one call is shown to the client and which paths it
 	// writes. It is called before Run, with the same input.
 	Describe func(input jsontext.Value) (Description, error)

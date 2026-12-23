@@ -8,6 +8,8 @@ import (
 // Job is what the scheduler needs to know about one tool call.
 type Job struct {
 	Effect Effect
+	// Concurrent is the tool's Tool.Concurrent.
+	Concurrent bool
 	// WritePaths are the absolute paths the call will write.
 	WritePaths []string
 	// ReadPaths are the absolute paths the call is known to read.
@@ -19,6 +21,7 @@ type Job struct {
 //   - a call that executes runs alone, because what a command touches is
 //     not known in advance;
 //   - a call that writes without saying where is treated the same way;
+//   - two calls of concurrent tools run at the same time, whatever they do;
 //   - two calls that write the same path run one after the other;
 //   - a call that reads a path does not overlap one that writes it, so that
 //     it sees the file either before or after the write and never half of it.
@@ -26,6 +29,9 @@ type Job struct {
 // Calls that only read never conflict. Paths are compared as text, so the
 // caller gives them in one form.
 func Conflicts(a, b Job) bool {
+	if a.Concurrent && b.Concurrent {
+		return false
+	}
 	if exclusive(a) || exclusive(b) {
 		return true
 	}

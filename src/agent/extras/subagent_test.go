@@ -5,7 +5,10 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
 	"uuid"
 
 	acp "github.com/gfx-labs/go-acp"
@@ -142,6 +145,60 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 			require.Equal(t, int(inputTokens), *result.Usage.InputTokens)
 			require.Equal(t, int(outputTokens), *result.Usage.OutputTokens)
 		})
+	}
+}
+
+// Two subagent calls of one response run at the same time: neither child
+// goes on until both have started.
+func TestSubagentCallsOfOneResponseRunTogether(t *testing.T) {
+	parent := looptest.Replay(t, looptest.ReadTurn)
+	children := make(chan *looptest.Fixture, 2)
+	for range cap(children) {
+		children <- looptest.Replay(t, looptest.ReadTurn)
+	}
+	spawner, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1, MaxConcurrent: 2}})
+	require.NoError(t, err)
+	var started atomic.Int64
+	both := make(chan struct{})
+	tool, err := extras.Subagent(spawner, childRuntime(func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+		if started.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(5 * time.Second):
+			return loop.Result{}, errors.New("the other child did not start")
+		}
+		child := <-children
+		turn.Cwd = child.Cwd
+		return child.Loop.Run(ctx, turn)
+	}))
+	require.NoError(t, err)
+
+	parentID := acp.SessionId(uuid.NewV7().String())
+	turn := parent.Turn(parentID, func(context.Context, acp.SessionUpdate) error { return nil })
+	var done loop.Dispatched
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+		if current, _ := loop.Current(ctx); current.Turn.SessionID != parentID {
+			return true, nil
+		}
+		// The parent's recorded call supplies the turn the calls belong to.
+		input, err := json.Marshal(map[string]string{"prompt": looptest.ReadTurn.Prompt})
+		require.NoError(t, err)
+		done = loop.Dispatcher{
+			Tools: tools.Set{Tools: []tools.Tool{tool}}, Env: tools.Env{SessionID: parentID, Cwd: parent.Cwd},
+			Update: func(acp.SessionToolCallUpdate) {}, Logger: slog.New(slog.DiscardHandler),
+		}.Run(ctx, []transcript.ToolCall{
+			{ID: "one", Name: extras.NameSubagent, Input: input}, {ID: "two", Name: extras.NameSubagent, Input: input},
+		})
+		return true, nil
+	}
+	_, err = parent.Loop.Run(t.Context(), turn)
+	require.NoError(t, err)
+	require.Len(t, done.Results, 2)
+	for _, result := range done.Results {
+		require.Equal(t, transcript.OutcomeCompleted, result.Outcome, "%v", result.Parts)
+		require.Contains(t, result.Parts[0].Text, "7421")
 	}
 }
 

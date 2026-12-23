@@ -52,8 +52,8 @@ func Settle(effect tools.Effect, res tools.Result, runErr error, cancelled bool)
 
 // JobFor is what the scheduler needs to know about a call. A call is taken
 // to read the paths it shows the client as locations.
-func JobFor(effect tools.Effect, d tools.Description) tools.Job {
-	job := tools.Job{Effect: effect}
+func JobFor(tool tools.Tool, d tools.Description) tools.Job {
+	job := tools.Job{Effect: tool.Effect, Concurrent: tool.Concurrent}
 	for _, p := range d.WritePaths {
 		job.WritePaths = append(job.WritePaths, filepath.Clean(p))
 	}
@@ -322,7 +322,7 @@ func (d Dispatcher) decide(ctx context.Context, b *budget, id, name string, raw 
 	if !b.take() {
 		return refuse(transcript.OutcomeCancelled, fmt.Sprintf(textLimit, d.LimitKey))
 	}
-	return planned{tool: tool, input: input, accept: accept, job: JobFor(tool.Effect, desc)}, nil
+	return planned{tool: tool, input: input, accept: accept, job: JobFor(tool, desc)}, nil
 }
 
 // accept repairs and validates an input, takes the gate's member out of it
