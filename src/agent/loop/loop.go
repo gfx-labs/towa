@@ -89,6 +89,9 @@ type Turn struct {
 	// call that starts it so that messages reach it. Nil for a session the
 	// client opened, whose runtime makes its own.
 	Jobs *jobs.Set
+	// Wait makes a turn without a prompt, which waits for the session's
+	// background work and goes on with what it reports.
+	Wait bool
 	// Limits replaces the configured limits for this turn when it is set:
 	// a session's own from session/new, or the ones a parent gives a
 	// subagent. The caller validates them.

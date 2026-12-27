@@ -25,6 +25,11 @@ type Runtime struct {
 	// Mapper describes replay with this runtime's tools and model metadata.
 	// Nil replays with an empty mapper. A supplied mapper stays immutable until Close.
 	Mapper *loop.Mapper
+	// Working reports whether the session's background work runs, and
+	// StopWork cancels it without waiting. Both are nil for a runtime that
+	// has none.
+	Working  func() bool
+	StopWork func()
 }
 
 // Client is what the agent calls on the ACP client.

@@ -220,7 +220,7 @@ func (f *runtimeFactory) Open(ctx context.Context, base loop.Turn) (session.Runt
 	if err != nil {
 		return session.Runtime{}, err
 	}
-	return session.Runtime{Turn: r.Run, Close: r.Close, Mapper: &r.mapper}, nil
+	return session.Runtime{Turn: r.Run, Close: r.Close, Mapper: &r.mapper, Working: r.jobs.Running, StopWork: r.jobs.Cancel}, nil
 }
 
 func (f *runtimeFactory) open(ctx context.Context, base loop.Turn) (*sessionRuntime, error) {

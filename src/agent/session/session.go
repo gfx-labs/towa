@@ -50,7 +50,7 @@ type session struct {
 	cancelBefore uint64
 	// turns holds the cancel function of each prompt that is running or
 	// waiting to run, by arrival.
-	turns  map[uint64]context.CancelFunc
+	turns  map[uint64]context.CancelCauseFunc
 	closed bool
 	// values holds the value of every config option, the mode among them.
 	values map[acp.SessionConfigId]Value
@@ -74,7 +74,7 @@ type session struct {
 
 func newSession(id acp.SessionId, cwd string) *session {
 	return &session{
-		id: id, cwd: cwd, slot: make(chan struct{}, 1), turns: map[uint64]context.CancelFunc{},
+		id: id, cwd: cwd, slot: make(chan struct{}, 1), turns: map[uint64]context.CancelCauseFunc{},
 		allowed: map[string]bool{}, closeDone: make(chan struct{}),
 	}
 }
@@ -84,8 +84,8 @@ func newSession(id acp.SessionId, cwd string) *session {
 // when a later cancel or prompt supersedes it, or when ctx ends.
 func (s *session) run(ctx context.Context, arrival uint64, turn func(context.Context) (loop.Result, error)) (loop.Result, error) {
 	cancelled := loop.Result{StopReason: acp.StopReasonCancelled}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	s.mu.Lock()
 	switch {
@@ -100,7 +100,7 @@ func (s *session) run(ctx context.Context, arrival uint64, turn func(context.Con
 	// Every prompt still here arrived earlier: a later one would have
 	// raised cancelBefore above this arrival.
 	for _, cancelEarlier := range s.turns {
-		cancelEarlier()
+		cancelEarlier(loop.ErrNextPrompt)
 	}
 	s.turns[arrival] = cancel
 	s.mu.Unlock()
@@ -131,17 +131,23 @@ func (s *session) run(ctx context.Context, arrival uint64, turn func(context.Con
 }
 
 // cancel cancels the prompts that arrived before arrival, including ones
-// whose handler has not reached run yet.
+// whose handler has not reached run yet, and the background work. The work
+// is stopped here and not only by the turn: a turn the next prompt already
+// ended leaves it to that prompt, which the cancel may keep from running.
 func (s *session) cancel(arrival uint64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if arrival > s.cancelBefore {
+	latest := arrival > s.cancelBefore
+	if latest {
 		s.cancelBefore = arrival
 	}
 	for n, cancelTurn := range s.turns {
 		if n < arrival {
-			cancelTurn()
+			cancelTurn(nil)
 		}
+	}
+	s.mu.Unlock()
+	if latest && s.runtime.StopWork != nil {
+		s.runtime.StopWork()
 	}
 }
 
@@ -151,7 +157,7 @@ func (s *session) stop(arrival uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if cancelTurn := s.turns[arrival]; cancelTurn != nil {
-		cancelTurn()
+		cancelTurn(nil)
 	}
 }
 
@@ -219,7 +225,7 @@ func (s *session) beginClose(ctx context.Context) {
 		s.mu.Lock()
 		s.closed = true
 		for _, cancelTurn := range s.turns {
-			cancelTurn()
+			cancelTurn(nil)
 		}
 		s.mu.Unlock()
 		if s.stopRuntime != nil {

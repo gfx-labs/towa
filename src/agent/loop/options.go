@@ -43,8 +43,9 @@ type Options struct {
 	Logger *slog.Logger
 	// Jobs are the session's background commands and subagents, and the
 	// messages sent to it. A turn the model ends while one runs waits for
-	// it, and no job outlives the turn that started it. Nil when the
-	// session has none.
+	// it. A job goes on in the next turn when the client's next prompt ends
+	// this one (ErrNextPrompt), and otherwise ends with its turn. Nil when
+	// the session has none.
 	Jobs *jobs.Set
 	// Kept holds the session's entries between turns. Nil reads the whole
 	// log at the start of every turn.

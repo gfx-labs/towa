@@ -165,6 +165,39 @@ func TestNewPromptCancelsTheRunningTurn(t *testing.T) {
 	})
 }
 
+// A command takes over the turn that waited for background work, so a turn
+// that waits follows it. A cancel stops the work.
+func TestACommandLeavesATurnOpenForBackgroundWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var working atomic.Bool
+		working.Store(true)
+		waits := make(chan struct{})
+		w := serveWith(t, nil, func(o *session.Options) {
+			o.Open = func(context.Context, loop.Turn) (session.Runtime, error) {
+				return session.Runtime{
+					Turn: func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
+						require.True(t, turn.Wait)
+						close(waits)
+						<-ctx.Done()
+						return loop.Result{}, ctx.Err()
+					},
+					Working: working.Load, StopWork: func() { working.Store(false) },
+				}, nil
+			}
+		})
+		id := start(t, w)
+		w.Send(prompt(`1`, id, "/mode"))
+		go func() {
+			<-waits
+			w.Send(cancel(id))
+		}()
+		got, _ := w.Await(`1`)
+		require.JSONEq(t, cancelled, string(got[`1`].Result))
+		synctest.Wait()
+		require.False(t, working.Load())
+	})
+}
+
 // The client does not wait between messages. The three handlers run
 // concurrently, and the order the messages were read in decides the outcome:
 // the cancel is for the first prompt only.

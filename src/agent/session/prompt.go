@@ -31,7 +31,8 @@ func (a *Agent) checkPrompt(prompt []acp.ContentBlock) error {
 }
 
 // Prompt runs one turn. A prompt for a session whose turn is still running
-// cancels that turn and runs once it has stopped.
+// cancels that turn and runs once it has stopped. Background work the turn
+// started goes on in the new one.
 func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
 	s, err := a.session(p.SessionId)
 	if err != nil {
@@ -106,6 +107,13 @@ func (a *Agent) runTurn(ctx context.Context, s *session, arrival uint64, prompt 
 				return a.setOption(ctx, s, optionChange{id: id, value: value, boolean: option != nil && option.Boolean})
 			},
 		})
+		if err == nil && s.runtime.Working != nil && s.runtime.Working() {
+			// The command ended the turn that waited for the work, so this
+			// one waits in its place, with what the command changed.
+			turn.Prompt, turn.Wait = nil, true
+			a.applyOptions(s, &turn)
+			result, err = s.runtime.Turn(ctx, turn)
+		}
 	} else {
 		result, err = s.runtime.Turn(ctx, turn)
 	}

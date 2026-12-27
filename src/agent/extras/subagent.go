@@ -33,12 +33,12 @@ func Subagent(spawner *subagent.Spawner, runner subagent.Runner, jobSet *jobs.Se
 	if jobSet == nil {
 		return tools.Tool{}, errors.New("subagent: no job set")
 	}
-	t := newTool(NameSubagent, "Run a child agent and wait for it to finish. The child starts with none of this conversation, so the prompt must hold everything it needs: the task, the paths and what to report back. It has this session's tools and working directory. Several calls in one response run at the same time, so give them work that does not touch the same files. Returns JSON with the child's last message in final, or an error. With run_in_background set, the call returns at once with the child's id, and you are given the same JSON when the child ends. The turn does not end while a background child runs.", acp.ToolKindOther, []byte(`{"type":"object","required":["prompt"],"properties":{"intent":{"type":"string"},"prompt":{"type":"string","minLength":1,"description":"The whole task for the child, written for a reader who has seen nothing else."},"model":{"type":"string","description":"A configured name allowed by subagents.models. Omit to inherit the current model."},"description":{"type":"string","description":"A few words saying what the child is for. The user sees this."},"run_in_background":{"type":"boolean","description":"Return at once with the child's id, to work or exchange messages with it while it runs."}}}`))
+	t := newTool(NameSubagent, "Run a child agent and wait for it to finish. The child starts with none of this conversation, so the prompt must hold everything it needs: the task, the paths and what to report back. It has this session's tools and working directory. Several calls in one response run at the same time, so give them work that does not touch the same files. Returns JSON with the child's last message in final, or an error. With run_in_background set, the call returns at once with the child's id, and you are given the same JSON when the child ends. The user can send you messages while a background child runs, and it goes on.", acp.ToolKindOther, []byte(`{"type":"object","required":["prompt"],"properties":{"intent":{"type":"string"},"prompt":{"type":"string","minLength":1,"description":"The whole task for the child, written for a reader who has seen nothing else."},"model":{"type":"string","description":"A configured name allowed by subagents.models. Omit to inherit the current model."},"description":{"type":"string","description":"A few words saying what the child is for. The user sees this."},"run_in_background":{"type":"boolean","description":"Return at once with the child's id, to work or exchange messages with it while it runs."}}}`))
 	t.Summary = "Run a child agent on a task"
 	t.Guidance = []string{
 		"Give " + NameSubagent + " a task that stands on its own and whose working would fill your context, such as a wide search or an independent piece of work. Do small things yourself.",
 		"When several such tasks do not depend on each other, make their " + NameSubagent + " calls in one response.",
-		"Set run_in_background on a " + NameSubagent + " call when you have work to do meanwhile, or when you and the child may need to exchange messages with " + NameMessageAgent + ". When you have nothing left to do but wait, end your response: you are given each message and result as it comes.",
+		"Set run_in_background on a " + NameSubagent + " call when it may take more than a moment, since the user cannot talk to you while a call without it runs. Also set it when you have work to do meanwhile, or when you and the child may need to exchange messages with " + NameMessageAgent + ". When you have nothing left to do but wait, end your response: you are given each message and result as it comes.",
 	}
 	t.Effect = tools.Executes
 	t.Concurrent = true
@@ -92,7 +92,8 @@ func (s subagentTool) run(ctx context.Context, call tools.Call) (tools.Result, e
 		label = NameSubagent
 	}
 	if in.Background {
-		// The loop stops the job at the end of the turn.
+		// The loop stops the job when the turn ends, or leaves it to the
+		// next turn. Its usage is charged to the turn that started it.
 		ctx = context.WithoutCancel(ctx)
 	}
 	job, err := s.jobs.StartAgent(ctx, call.ClientID, label, func(ctx context.Context, job *jobs.Job) (transcript.Outcome, string) {

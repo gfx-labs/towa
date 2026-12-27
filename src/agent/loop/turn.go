@@ -39,6 +39,11 @@ func (e *DeniedError) Error() string { return "prompt denied by a hook: " + e.Re
 // errWall is the cause of a turn's context ending at limits.max_wall.
 var errWall = errors.New("loop: the turn reached " + config.KeyMaxWall)
 
+// ErrNextPrompt is the cause a turn's context is cancelled with when the
+// client's next prompt takes its place. The session's background work then
+// goes on, and a turn that only waited for it ends as the model ended it.
+var ErrNextPrompt = errors.New("loop: the next prompt took the turn's place")
+
 // turn is the state of one running turn.
 type turn struct {
 	l       *Loop
@@ -92,10 +97,13 @@ func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 	}
 	result, err := tn.run(ctx)
 	if l.o.Jobs != nil {
-		// No job outlives its turn. The model learns how the ones it was
-		// not told about ended at the start of the next turn, and the client
-		// before the prompt returns. A message nobody read stays in the set.
-		l.o.Jobs.StopAll()
+		// Jobs go on only into a turn that follows at once. The model
+		// learns how the ones it was not told about ended at the start of
+		// the next turn, and the client before the prompt returns. A
+		// message nobody read stays in the set.
+		if !errors.Is(context.Cause(ctx), ErrNextPrompt) {
+			l.o.Jobs.StopAll()
+		}
 		if err == nil {
 			err = tn.report(ctx, l.o.Jobs.Take(), nil)
 		}
@@ -120,13 +128,17 @@ func (tn *turn) run(ctx context.Context) (out Result, runErr error) {
 		ctx, cancel = context.WithTimeoutCause(ctx, tn.limits.MaxWall, errWall)
 		defer cancel()
 	}
-	user, err := UserItem(tn.t.Prompt)
-	if err != nil {
-		return Result{}, err
-	}
 	session := hooks.Session{ID: string(tn.t.SessionID), Cwd: tn.t.Cwd}
-	if err := tn.admit(ctx, session, user); err != nil {
-		return Result{}, err
+	var prompt []transcript.Item
+	if !tn.t.Wait {
+		user, err := UserItem(tn.t.Prompt)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := tn.admit(ctx, session, user); err != nil {
+			return Result{}, err
+		}
+		prompt = append(prompt, user)
 	}
 	if err := tn.resolve(ctx); err != nil {
 		return Result{}, StopFor(err)
@@ -146,9 +158,14 @@ func (tn *turn) run(ctx context.Context) (out Result, runErr error) {
 			out.Usage = tn.snapshot().Usage()
 		}()
 	}
-	system, err := tn.begin(ctx, user)
+	system, err := tn.begin(ctx, prompt)
 	if err != nil {
 		return Result{}, err
+	}
+	if tn.t.Wait && tn.l.o.Jobs != nil {
+		if result, done, err := tn.awaitJobs(ctx, acp.StopReasonEndTurn); done {
+			return result, err
+		}
 	}
 	for {
 		if result, done, err := tn.step(ctx, session, system); done {
@@ -204,11 +221,11 @@ func (tn *turn) finishCompaction(ctx context.Context) error {
 }
 
 // begin loads the session, stores the prompt and builds the system prompt.
-func (tn *turn) begin(ctx context.Context, user transcript.Item) ([]provider.SystemBlock, error) {
+func (tn *turn) begin(ctx context.Context, prompt []transcript.Item) ([]provider.SystemBlock, error) {
 	if err := tn.load(ctx); err != nil {
 		return nil, err
 	}
-	if err := tn.append(ctx, user); err != nil {
+	if err := tn.append(ctx, prompt...); err != nil {
 		return nil, err
 	}
 	system, err := tn.l.o.System(ctx, tn.t)
@@ -470,18 +487,32 @@ func (tn *turn) stopped(ctx context.Context, session hooks.Session, stop provide
 
 // awaitJobs keeps a turn the model ended going while its background work
 // runs: it waits for the next to end or to send a message, and the next
-// request tells the model.
+// request tells the model. The client is told that the turn only waits.
 func (tn *turn) awaitJobs(ctx context.Context, reason acp.StopReason) (Result, bool, error) {
-	if err := tn.l.o.Jobs.Next(ctx); err != nil {
+	set := tn.l.o.Jobs
+	if set.Running() && !set.Unreported() {
+		tn.sendWaiting(ctx, true)
+		defer tn.sendWaiting(ctx, false)
+	}
+	if err := set.Next(ctx); err != nil {
+		if errors.Is(context.Cause(ctx), ErrNextPrompt) {
+			return tn.result(reason), true, nil
+		}
 		if result, done, endErr := tn.ended(ctx, nil); done {
 			return result, true, endErr
 		}
 		return Result{}, true, err
 	}
-	if !tn.l.o.Jobs.Unreported() {
+	if !set.Unreported() {
 		return tn.pokeTodos(ctx, reason)
 	}
 	return Result{}, false, nil
+}
+
+func (tn *turn) sendWaiting(ctx context.Context, waiting bool) {
+	tn.send(ctx, acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{
+		SessionUpdate: "session_info_update", Meta: harness.Meta(nil, harness.Addition{Waiting: &waiting}),
+	}})
 }
 
 // report tells the model how the background work it was not told about

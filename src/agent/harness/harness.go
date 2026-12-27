@@ -66,6 +66,11 @@ type Addition struct {
 	Fork *ForkCapabilities `json:"fork,omitzero"`
 	// Model names the model that served the request in a usage update.
 	Model string `json:"model,omitzero"`
+	// Waiting is in a session info update: true when the model ended its
+	// response and the turn stays open only for background work, false when
+	// that is over. A prompt sent while it is true cancels nothing: the
+	// open turn ends as the model ended it, and the work goes on.
+	Waiting *bool `json:"waiting,omitzero"`
 }
 
 // Meta returns meta with a under Key. meta may be nil.

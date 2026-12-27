@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -254,6 +255,22 @@ func (s *Set) ready() bool {
 	}
 	s.releaseAsking()
 	return !running
+}
+
+// Running reports whether a job runs.
+func (s *Set) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.list, func(j *Job) bool { return !ended(j) })
+}
+
+// Cancel tells every job to stop and does not wait.
+func (s *Set) Cancel() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.list {
+		j.cancel()
+	}
 }
 
 // StopAll stops every job that runs and waits for them to end.
