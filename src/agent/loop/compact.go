@@ -102,10 +102,8 @@ func (tn *turn) prepareRequest(ctx context.Context, entry router.Entry, req prov
 			return provider.Request{}, err
 		}
 	}
-	tn.spentMu.Lock()
-	tn.spent.Wall = tn.l.o.Now().Sub(tn.started)
-	tn.spentMu.Unlock()
-	if key, over := Exceeded(tn.limits, tn.snapshot()); over {
+	tn.used.clock(tn.l.o.Now())
+	if key, over := Exceeded(tn.limits, tn.used.snapshot()); over {
 		return provider.Request{}, &turnLimitError{key: key}
 	}
 	return req, nil
@@ -133,7 +131,7 @@ func searchTools(specs []provider.Tool, entry router.Preparation) ([]provider.To
 func (tn *turn) applyCompaction(ctx context.Context, effects []transcript.Item) error {
 	for _, effect := range effects {
 		if effect.Usage != nil {
-			tn.add(*effect.Usage)
+			tn.used.add(*effect.Usage)
 		}
 	}
 	if err := tn.store(ctx, effects); err != nil {

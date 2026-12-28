@@ -40,27 +40,21 @@ var errWall = errors.New("loop: the turn reached " + config.KeyMaxWall)
 
 // ErrNextPrompt is the cause a turn's context is cancelled with when the
 // client's next prompt takes its place. The session's background work then
-// goes on, and a turn that only waited for it ends as the model ended it.
+// goes on.
 var ErrNextPrompt = errors.New("loop: the next prompt took the turn's place")
 
 // turn is the state of one running turn.
 type turn struct {
-	l       *Loop
-	t       Turn
-	id      uuid.UUID
-	started time.Time
-	limits  config.Limits
-	// spentMu guards spent: a tool may add to it while others run.
-	spentMu sync.Mutex
-	spent   Spent
-	// final is the text of the last response.
-	final string
+	l      *Loop
+	t      Turn
+	id     uuid.UUID
+	limits config.Limits
+	// used is what the answer to the prompt has used so far.
+	used *Progress
 	// entries is the append-only log, including history hidden by compaction.
 	entries []transcript.Entry
 	// parent is the id of the last entry stored.
 	parent uuid.UUID
-	// stopDenials is how often a stop hook kept the turn going.
-	stopDenials int64
 	// model, mapper and schemas are the turn's resolved model.
 	model           Resolved
 	compactor       *compact.Controller
@@ -81,7 +75,7 @@ type turn struct {
 	sendFrom, sendCtx context.Context
 }
 
-// Run runs one prompt turn. It has the shape of session.TurnFunc.
+// Run runs one prompt turn. It has the shape of engine.TurnFunc.
 func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 	id, err := uuid.Parse(string(t.SessionID))
 	if err != nil {
@@ -90,16 +84,22 @@ func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 	if t.Update == nil {
 		return Result{}, errors.New("loop: the turn has no Update")
 	}
-	tn := &turn{l: l, t: t, id: id, started: l.o.Now(), limits: l.o.Limits}
+	tn := &turn{l: l, t: t, id: id, limits: l.o.Limits, used: t.After}
+	if tn.used == nil {
+		tn.used = &Progress{}
+	}
 	if t.Limits != nil {
 		tn.limits = *t.Limits
 	}
+	tn.used.begin(l.o.Now(), tn.limits)
 	result, err := tn.run(ctx)
-	if l.o.Jobs != nil {
-		// Jobs go on only into a turn that follows at once. The model
-		// learns how the ones it was not told about ended at the start of
-		// the next turn, and the client before the prompt returns. A
-		// message nobody read stays in the set.
+	// When the model ended the turn, the work goes on and a turn that
+	// follows reports it.
+	if ended := err == nil && result.Stop == nil && result.StopReason == event.StopReasonEndTurn; l.o.Jobs != nil && !ended {
+		// Otherwise it goes on only into the prompt that took this one's
+		// place. The model learns how the jobs it was not told about ended
+		// at the start of the next turn, and the client before the prompt
+		// returns. A message nobody read stays in the set.
 		if !errors.Is(context.Cause(ctx), ErrNextPrompt) {
 			l.o.Jobs.StopAll()
 		}
@@ -112,9 +112,9 @@ func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 	if err == nil && tn.loaded {
 		l.o.Kept.put(id, tn.entries, tn.cost)
 	}
-	result.Final = tn.final
+	result.Final, result.Progress = tn.used.final, tn.used
 	if result.Usage == nil {
-		result.Usage = tn.snapshot().Usage()
+		result.Usage = tn.used.snapshot().Usage()
 	}
 	return result, err
 }
@@ -122,14 +122,22 @@ func (l *Loop) Run(ctx context.Context, t Turn) (Result, error) {
 // run is the turn from its prompt to its end. The deferred compaction work
 // reports through out and runErr, so an error from it joins the turn's own.
 func (tn *turn) run(ctx context.Context) (out Result, runErr error) {
-	if tn.limits.MaxWall > 0 {
+	if deadline, ok := tn.used.Deadline(); ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeoutCause(ctx, tn.limits.MaxWall, errWall)
+		ctx, cancel = context.WithDeadlineCause(ctx, deadline, errWall)
 		defer cancel()
+	}
+	if tn.t.After != nil && ctx.Err() != nil {
+		// Cancelled, or out of time, while only background work went on.
+		if err := tn.load(context.WithoutCancel(ctx)); err != nil {
+			return Result{}, err
+		}
+		result, _, err := tn.ended(ctx, nil)
+		return result, err
 	}
 	session := hooks.Session{ID: string(tn.t.SessionID), Cwd: tn.t.Cwd}
 	var prompt []transcript.Item
-	if !tn.t.Wait {
+	if tn.t.After == nil {
 		user, err := UserItem(tn.t.Prompt)
 		if err != nil {
 			return Result{}, err
@@ -154,15 +162,15 @@ func (tn *turn) run(ctx context.Context) (out Result, runErr error) {
 			if err := tn.finishCompaction(ctx); err != nil {
 				runErr = errors.Join(runErr, StopFor(err))
 			}
-			out.Usage = tn.snapshot().Usage()
+			out.Usage = tn.used.snapshot().Usage()
 		}()
 	}
 	system, err := tn.begin(ctx, prompt)
 	if err != nil {
 		return Result{}, err
 	}
-	if tn.t.Wait && tn.l.o.Jobs != nil {
-		if result, done, err := tn.awaitJobs(ctx, event.StopReasonEndTurn); done {
+	if tn.t.After != nil {
+		if result, done, err := tn.rest(ctx, event.StopReasonEndTurn); done {
 			return result, err
 		}
 	}
@@ -242,7 +250,7 @@ func (tn *turn) ended(ctx context.Context, streamErr error) (Result, bool, error
 		if err := tn.closeCalls(ctx); err != nil {
 			return Result{}, true, err
 		}
-		return LimitResult(config.KeyMaxWall, tn.snapshot()), true, nil
+		return LimitResult(config.KeyMaxWall, tn.used.snapshot()), true, nil
 	case ctx.Err() != nil:
 		if err := tn.closeCalls(ctx); err != nil {
 			return Result{}, true, err
@@ -255,7 +263,7 @@ func (tn *turn) ended(ctx context.Context, streamErr error) (Result, bool, error
 		return tn.result(event.StopReasonCancelled), true, nil
 	case streamErr != nil:
 		if limit, ok := errors.AsType[*turnLimitError](streamErr); ok {
-			return LimitResult(limit.key, tn.snapshot()), true, nil
+			return LimitResult(limit.key, tn.used.snapshot()), true, nil
 		}
 		return Result{}, true, StopFor(streamErr)
 	}
@@ -285,7 +293,7 @@ func (tn *turn) closeCalls(ctx context.Context) error {
 }
 
 func (tn *turn) result(reason event.StopReason) Result {
-	return Result{StopReason: reason, Usage: tn.snapshot().Usage()}
+	return Result{StopReason: reason, Usage: tn.used.snapshot().Usage()}
 }
 
 // resolve asks for the turn's model and checks what came back.
@@ -319,11 +327,9 @@ func (tn *turn) step(ctx context.Context, session hooks.Session, system []provid
 	if result, done, err := tn.ended(ctx, nil); done {
 		return result, true, err
 	}
-	tn.spentMu.Lock()
-	tn.spent.Wall = tn.l.o.Now().Sub(tn.started)
-	tn.spentMu.Unlock()
-	if key, over := Exceeded(tn.limits, tn.snapshot()); over {
-		return LimitResult(key, tn.snapshot()), true, nil
+	tn.used.clock(tn.l.o.Now())
+	if key, over := Exceeded(tn.limits, tn.used.snapshot()); over {
+		return LimitResult(key, tn.used.snapshot()), true, nil
 	}
 	if set := tn.l.o.Jobs; set != nil {
 		if err := tn.report(ctx, set.Take(), set.TakeMessages()); err != nil {
@@ -347,7 +353,7 @@ func (tn *turn) step(ctx context.Context, session hooks.Session, system []provid
 		}
 		resp, streamErr = tn.stream(ctx, system)
 	}
-	tn.final = resp.Text()
+	tn.used.final = resp.Text()
 	if err := tn.record(ctx, resp, streamErr); err != nil {
 		return Result{}, true, err
 	}
@@ -471,45 +477,30 @@ func (tn *turn) stopped(ctx context.Context, session hooks.Session, stop provide
 	}
 	logHook(ctx, tn.l.o.Logger, tn.t.SessionID, hookErr)
 	if decision.Action == hooks.Allow {
-		if reason == event.StopReasonEndTurn && tn.l.o.Jobs != nil {
-			return tn.awaitJobs(ctx, reason)
-		}
-		return tn.pokeTodos(ctx, reason)
+		return tn.rest(ctx, reason)
 	}
 	// A hook that always denies must not run the turn forever.
-	if tn.stopDenials >= tn.limits.MaxStopDenials {
-		return LimitResult(config.KeyMaxStopDenials, tn.snapshot()), true, nil
+	if tn.used.stopDenials >= tn.limits.MaxStopDenials {
+		return LimitResult(config.KeyMaxStopDenials, tn.used.snapshot()), true, nil
 	}
-	tn.stopDenials++
+	tn.used.stopDenials++
 	return tn.continueWith(ctx, decision.Reason)
 }
 
-// awaitJobs keeps a turn the model ended going while its background work
-// runs: it waits for the next to end or to send a message, and the next
-// request tells the model. The client is told that the turn only waits.
-func (tn *turn) awaitJobs(ctx context.Context, reason event.StopReason) (Result, bool, error) {
-	set := tn.l.o.Jobs
-	if set.Running() && !set.Unreported() {
-		tn.sendWaiting(ctx, true)
-		defer tn.sendWaiting(ctx, false)
-	}
-	if err := set.Next(ctx); err != nil {
-		if errors.Is(context.Cause(ctx), ErrNextPrompt) {
+// rest says what is left once the model ended its response: background work
+// that ended goes to the model with the next request, and while some runs
+// the turn ends and leaves it to a turn that follows. With neither, the turn
+// ends when no todo item is unfinished.
+func (tn *turn) rest(ctx context.Context, reason event.StopReason) (Result, bool, error) {
+	if set := tn.l.o.Jobs; set != nil && reason == event.StopReasonEndTurn {
+		if set.Unreported() {
+			return Result{}, false, nil
+		}
+		if set.Running() {
 			return tn.result(reason), true, nil
 		}
-		if result, done, endErr := tn.ended(ctx, nil); done {
-			return result, true, endErr
-		}
-		return Result{}, true, err
 	}
-	if !set.Unreported() {
-		return tn.pokeTodos(ctx, reason)
-	}
-	return Result{}, false, nil
-}
-
-func (tn *turn) sendWaiting(ctx context.Context, waiting bool) {
-	tn.send(ctx, event.Update{Waiting: &waiting})
+	return tn.pokeTodos(ctx, reason)
 }
 
 // report tells the model how the background work it was not told about
@@ -590,7 +581,7 @@ func (tn *turn) dispatch(ctx context.Context, calls []transcript.ToolCall) (Resu
 	if len(calls) == 0 {
 		return Result{}, true, errors.New("loop: the model stopped for tool use without a tool call")
 	}
-	left, limited := ToolCallsLeft(tn.limits, tn.snapshot())
+	left, limited := ToolCallsLeft(tn.limits, tn.used.snapshot())
 	// A tool that runs a model of its own, a subagent, reports what it
 	// used here, so the turn's limits count it.
 	toolCtx := tn.toolContext(ctx)
@@ -607,9 +598,7 @@ func (tn *turn) dispatch(ctx context.Context, calls []transcript.ToolCall) (Resu
 		},
 		Schemas: tn.schemas, Repair: tn.l.o.Repair, Gate: tn.l.o.Gate, Hooks: tn.l.o.Hooks, Logger: tn.l.o.Logger,
 	}.Run(toolCtx, calls)
-	tn.spentMu.Lock()
-	tn.spent.ToolCalls += done.Ran
-	tn.spentMu.Unlock()
+	tn.used.ran(done.Ran)
 	results := make([]transcript.Item, len(done.Results))
 	for i := range done.Results {
 		results[i] = transcript.Item{ToolResult: &done.Results[i]}
@@ -624,7 +613,7 @@ func (tn *turn) dispatch(ctx context.Context, calls []transcript.ToolCall) (Resu
 	case done.Err != nil:
 		return Result{}, true, done.Err
 	case done.OverLimit:
-		return LimitResult(config.KeyMaxToolCalls, tn.snapshot()), true, nil
+		return LimitResult(config.KeyMaxToolCalls, tn.used.snapshot()), true, nil
 	}
 	return Result{}, false, nil
 }

@@ -18,8 +18,9 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/gfx-labs/towa/src/agent/engine"
+	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
-	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/transcript/event"
@@ -57,14 +58,14 @@ func (l *transportLog) Handle(_ context.Context, record slog.Record) error {
 func (l *transportLog) WithAttrs([]slog.Attr) slog.Handler { return l }
 func (l *transportLog) WithGroup(string) slog.Handler      { return l }
 
-func transportHost(t *testing.T) *session.Host {
+func transportHost(t *testing.T) *enginev1.Host {
 	t.Helper()
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
-	host, err := session.NewHost(session.Options{
+	host, err := enginev1.NewHost(enginev1.Options{
 		Version: "test", Session: loaded.Config.Session,
-		Open: func(context.Context, loop.Turn) (session.Runtime, error) {
-			return session.Runtime{Turn: func(context.Context, loop.Turn) (loop.Result, error) {
+		Open: func(context.Context, loop.Turn) (engine.Runtime, error) {
+			return engine.Runtime{Turn: func(context.Context, loop.Turn) (loop.Result, error) {
 				return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 			}}, nil
 		},

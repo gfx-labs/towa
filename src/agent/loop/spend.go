@@ -23,15 +23,9 @@ func Spend(ctx context.Context, u transcript.Usage) bool {
 	return ok
 }
 
-func (tn *turn) add(u transcript.Usage) {
-	tn.spentMu.Lock()
-	defer tn.spentMu.Unlock()
-	tn.spent.Add(u)
-}
-
 // spend counts usage the turn's tools reported and tells the client.
 func (tn *turn) spend(ctx context.Context, u transcript.Usage) {
-	tn.add(u)
+	tn.used.add(u)
 	tn.tokenUsage(ctx, u)
 }
 
@@ -46,15 +40,9 @@ func (tn *turn) tokenUsage(ctx context.Context, u transcript.Usage) {
 // usage counts one model request of the turn and shows the client its usage
 // with the session's cost so far.
 func (tn *turn) usage(ctx context.Context, u transcript.Usage) {
-	tn.add(u)
+	tn.used.add(u)
 	tn.tokenUsage(ctx, u)
 	if update, ok := tn.mapper.Usage(u, tn.cost.Add(u)); ok {
 		tn.send(ctx, event.Update{Context: &update})
 	}
-}
-
-func (tn *turn) snapshot() Spent {
-	tn.spentMu.Lock()
-	defer tn.spentMu.Unlock()
-	return tn.spent
 }

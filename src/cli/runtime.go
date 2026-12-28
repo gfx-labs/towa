@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/agent/loop"
-	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/agent/subagent"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
@@ -214,12 +214,12 @@ func (f *runtimeFactory) Close() error {
 	return errors.Join(errs...)
 }
 
-func (f *runtimeFactory) Open(ctx context.Context, base loop.Turn) (session.Runtime, error) {
+func (f *runtimeFactory) Open(ctx context.Context, base loop.Turn) (engine.Runtime, error) {
 	r, err := f.open(ctx, base)
 	if err != nil {
-		return session.Runtime{}, err
+		return engine.Runtime{}, err
 	}
-	return session.Runtime{Turn: r.Run, Close: r.Close, Mapper: &r.mapper, Working: r.jobs.Running, StopWork: r.jobs.Cancel}, nil
+	return engine.Runtime{Turn: r.Run, Close: r.Close, Mapper: &r.mapper, Jobs: r.jobs}, nil
 }
 
 func (f *runtimeFactory) open(ctx context.Context, base loop.Turn) (*sessionRuntime, error) {
@@ -267,7 +267,7 @@ func (f *runtimeFactory) Run(ctx context.Context, child loop.Turn) (result loop.
 		return result, err
 	}
 	defer func() { err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx))) }()
-	return runtime.Turn(ctx, child)
+	return runtime.Finish(ctx, child)
 }
 
 func (r *sessionRuntime) Close(context.Context) error {

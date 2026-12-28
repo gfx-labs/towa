@@ -15,7 +15,7 @@ import (
 
 func TestPreparationUsesSelectedEntry(t *testing.T) {
 	tn := &turn{
-		l: &Loop{o: Options{Now: time.Now}}, started: time.Now(),
+		l: &Loop{o: Options{Now: time.Now}}, used: &Progress{started: time.Now()},
 		model:   Resolved{ContextSize: 4096, Interruption: "first prompt"},
 		entries: []transcript.Entry{{Item: transcript.Item{Interrupted: &transcript.Interrupted{}}}},
 	}
@@ -49,7 +49,7 @@ func TestPreparationSwapsTheSearchToolPerEntry(t *testing.T) {
 		for _, spec := range session {
 			set.Tools = append(set.Tools, tools.Tool{Spec: spec})
 		}
-		tn := &turn{l: &Loop{o: Options{Now: time.Now}}, started: time.Now(), model: Resolved{Interruption: "i", Tools: set}}
+		tn := &turn{l: &Loop{o: Options{Now: time.Now}}, used: &Progress{started: time.Now()}, model: Resolved{Interruption: "i", Tools: set}}
 		entry.ContextWindow, entry.MaxOutputTokens = 2048, 128
 		// The request arrives holding what the entry before it was sent.
 		req, err := tn.prepareRequest(t.Context(), router.Entry{Preparation: &entry}, provider.Request{Tools: []provider.Tool{hosted}})
@@ -70,7 +70,7 @@ func TestPreparationAddsTheImageToolPerEntry(t *testing.T) {
 	image := provider.Tool{Name: "image_generation", Native: jsontext.Value(`{"type":"image_generation"}`), NativeAPI: provider.NativeAPIResponses}
 	session := tools.Set{Tools: []tools.Tool{{Spec: read}}}
 	prepare := func(entry router.Preparation) []provider.Tool {
-		tn := &turn{l: &Loop{o: Options{Now: time.Now}}, started: time.Now(), model: Resolved{Interruption: "i", Tools: session}}
+		tn := &turn{l: &Loop{o: Options{Now: time.Now}}, used: &Progress{started: time.Now()}, model: Resolved{Interruption: "i", Tools: session}}
 		entry.ContextWindow, entry.MaxOutputTokens = 2048, 128
 		req, err := tn.prepareRequest(t.Context(), router.Entry{Preparation: &entry}, provider.Request{Tools: []provider.Tool{image}})
 		require.NoError(t, err)

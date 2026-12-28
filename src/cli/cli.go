@@ -19,7 +19,8 @@ import (
 	"github.com/alecthomas/kong"
 
 	acp "github.com/gfx-labs/go-acp"
-	"github.com/gfx-labs/towa/src/agent/session"
+	"github.com/gfx-labs/towa/src/agent/engine"
+	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/cli/hosts"
 	"github.com/gfx-labs/towa/src/config"
@@ -219,7 +220,7 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 	if err != nil {
 		return errors.Join(err, factory.Close())
 	}
-	host, err := session.NewHost(session.Options{
+	host, err := enginev1.NewHost(enginev1.Options{
 		Version:  version(),
 		Open:     factory.Open,
 		Logger:   tel.Logger,
@@ -229,7 +230,7 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 		Fork:     loaded.Config.Fork,
 		Registry: registry,
 		Store:    factory.store,
-		Supports: session.Supports{
+		Supports: enginev1.Supports{
 			AdditionalDirectories: true,
 			SystemPrompt:          true,
 			ContextOverrides:      true,
@@ -279,8 +280,8 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 
 // modelRegistry is the registry of the models g's configuration names. It
 // logs where a model's figures come from when not from the built-in table.
-func modelRegistry(g *generation, tel *telemetry.Telemetry) (*session.Registry, error) {
-	registry := &session.Registry{}
+func modelRegistry(g *generation, tel *telemetry.Telemetry) (*engine.Registry, error) {
+	registry := &engine.Registry{}
 	if selected, err := models.Select(g.cfg.Models, g.unlisted, ""); err == nil {
 		for _, entry := range selected.Entries {
 			if entry.Listed {
@@ -295,7 +296,7 @@ func modelRegistry(g *generation, tel *telemetry.Telemetry) (*session.Registry, 
 			}
 		}
 	}
-	if err := session.AddModels(registry, g.cfg.Models, g.unlisted); err != nil {
+	if err := engine.AddModels(registry, g.cfg.Models, g.unlisted); err != nil {
 		return nil, err
 	}
 	return registry, nil

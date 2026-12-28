@@ -30,6 +30,9 @@ type Result struct {
 	// no response arrived. A caller that wants only the answer, such as a
 	// subagent's parent, reads it here and not from the updates.
 	Final string
+	// Progress is what the answer used so far, for a turn that follows with
+	// Turn.After.
+	Progress *Progress
 }
 
 // StopError is a turn that failed for a reason the client can act on: a rate
@@ -49,7 +52,8 @@ func (e *StopError) Error() string {
 
 func (e *StopError) Unwrap() error { return e.Err }
 
-// Turn is one prompt and what a turn needs to answer it.
+// Turn is one prompt, or what background work reported, and what a turn
+// needs to answer it.
 type Turn struct {
 	SessionID event.SessionID
 	// Cwd is the session's working directory, an absolute path.
@@ -92,9 +96,10 @@ type Turn struct {
 	// call that starts it so that messages reach it. Nil for a session the
 	// client opened, whose runtime makes its own.
 	Jobs *jobs.Set
-	// Wait makes a turn without a prompt, which waits for the session's
-	// background work and goes on with what it reports.
-	Wait bool
+	// After makes a turn without a prompt, which follows the turn with that
+	// Progress: it takes up what the session's background work reported. It
+	// is a new Progress after a slash command, which uses nothing.
+	After *Progress
 	// Limits replaces the configured limits for this turn when it is set:
 	// a session's own from session/new, or the ones a parent gives a
 	// subagent. The caller validates them.

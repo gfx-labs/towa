@@ -12,7 +12,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 
-	"github.com/gfx-labs/towa/src/agent/session"
+	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/httpclient"
@@ -316,7 +316,7 @@ func (accountsCmd) Run(loaded *config.Loaded, h Host) error {
 // the provider. A login no model reaches would fix nothing for the client.
 // With no model configured, as on a fresh install, every provider with a
 // login is offered: the ACP registry's validator requires a method then.
-func terminalLogins(models []string, accounts []config.Account, flows map[string]auth.Flow) []session.TerminalLogin {
+func terminalLogins(models []string, accounts []config.Account, flows map[string]auth.Flow) []enginev1.TerminalLogin {
 	if len(models) == 0 {
 		for provider := range flows {
 			models = append(models, provider+":"+config.AnyAccount+"/any")
@@ -333,10 +333,10 @@ func terminalLogins(models []string, accounts []config.Account, flows map[string
 		}
 		used[entry.Provider] = true
 	}
-	var logins []session.TerminalLogin
+	var logins []enginev1.TerminalLogin
 	add := func(id, provider string) {
 		description := fmt.Sprintf("Log in to %s in the browser and store the login in auth.json.", provider)
-		logins = append(logins, session.TerminalLogin{
+		logins = append(logins, enginev1.TerminalLogin{
 			Account: id,
 			Method: acp.AuthMethodTerminalInline{
 				Id:          acp.AuthMethodId("login-" + id),
