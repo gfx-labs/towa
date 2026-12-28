@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
@@ -113,9 +114,12 @@ func HostedSearch(item transcript.Item) []event.Update {
 		if ev.Query != "" {
 			title += ": " + ev.Query
 		}
+		// The error is for a query that is not UTF-8, which it is quoted
+		// without.
+		query, _ := jsontext.AppendQuote([]byte(`{"query":`), ev.Query)
 		out = append(out, event.Update{ToolCall: &event.ToolCall{
 			ID: ev.ID, Name: hostedsearch.Name, Title: title, Kind: event.ToolKindSearch,
-			Status: event.ToolInProgress, Input: map[string]string{"query": ev.Query},
+			Status: event.ToolInProgress, Input: append(query, '}'),
 		}})
 	}
 	if ev.Done {
@@ -149,9 +153,7 @@ func (m Mapper) ToolCall(call transcript.ToolCall) event.ToolCall {
 		Title:  call.Name,
 		Kind:   event.ToolKindOther,
 		Status: event.ToolPending,
-	}
-	if len(call.Input) != 0 {
-		out.Input = call.Input
+		Input:  call.Input,
 	}
 	tool, ok := m.Tools.Lookup(call.Name)
 	if !ok {

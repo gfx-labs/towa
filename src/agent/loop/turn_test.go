@@ -2,7 +2,6 @@ package loop_test
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -32,8 +31,7 @@ import (
 	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
-// client collects updates after the trip through JSON, as an ACP client
-// sees them. It can end the turn when an update arrives.
+// client collects updates. It can end the turn when an update arrives.
 type client struct {
 	mu      sync.Mutex
 	updates []event.Update
@@ -41,19 +39,11 @@ type client struct {
 }
 
 func (c *client) update(_ context.Context, update event.Update) error {
-	raw, err := json.Marshal(update)
-	if err != nil {
-		return err
-	}
-	var back event.Update
-	if err := json.Unmarshal(raw, &back); err != nil {
-		return err
-	}
 	c.mu.Lock()
-	c.updates = append(c.updates, back)
+	c.updates = append(c.updates, update)
 	c.mu.Unlock()
 	if c.when != nil {
-		c.when(back)
+		c.when(update)
 	}
 	return nil
 }
@@ -294,7 +284,7 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	assert.Equal(t, "Read notes.txt", *described.Title)
 	assert.Equal(t, event.ToolKindRead, *described.Kind)
 	assert.Equal(t, []string{"notes.txt"}, described.Locations)
-	assert.Equal(t, map[string]any{"path": "notes.txt"}, described.Input)
+	assert.JSONEq(t, `{"path":"notes.txt"}`, string(described.Input))
 	require.NotNil(t, lastTool)
 	assert.Equal(t, event.ToolCompleted, *lastTool.Status)
 	require.Len(t, lastTool.Content, 1)

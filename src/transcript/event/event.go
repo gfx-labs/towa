@@ -4,7 +4,11 @@
 // turns it into that protocol's messages.
 package event
 
-import "github.com/gfx-labs/towa/src/transcript"
+import (
+	"encoding/json/jsontext"
+
+	"github.com/gfx-labs/towa/src/transcript"
+)
 
 // SessionID names a session.
 type SessionID string
@@ -75,9 +79,9 @@ type ToolCall struct {
 	Status ToolStatus
 	// Locations are the paths the call works on.
 	Locations []string
-	// Input is the call's argument, any value that encodes as JSON. Nil
-	// means the model is still writing it.
-	Input   any
+	// Input is the call's argument. Nil means the model is still writing
+	// it.
+	Input   jsontext.Value
 	Content []Content
 }
 
@@ -89,7 +93,7 @@ type ToolUpdate struct {
 	Kind      *ToolKind
 	Status    *ToolStatus
 	Locations []string
-	Input     any
+	Input     jsontext.Value
 	Content   []Content
 }
 

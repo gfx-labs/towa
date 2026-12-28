@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
@@ -29,7 +30,7 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 		return acp.SessionUpdate{ToolCall: &acp.SessionUpdateToolCall{
 			ToolCallId: acp.ToolCallId(c.ID), Name: &c.Name, Title: c.Title,
 			Kind: acp.ToolKind(c.Kind), Status: acp.ToolCallStatus(c.Status),
-			Locations: wireLocations(c.Locations), RawInput: c.Input, Content: wireContent(c.Content),
+			Locations: wireLocations(c.Locations), RawInput: wireInput(c.Input), Content: wireContent(c.Content),
 		}}, true
 	case u.ToolUpdate != nil:
 		// The two types have the same fields but for the discriminator.
@@ -83,7 +84,7 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 func wireToolUpdate(u event.ToolUpdate) acp.ToolCallUpdate {
 	out := acp.ToolCallUpdate{
 		ToolCallId: acp.ToolCallId(u.ID), Title: u.Title,
-		Locations: wireLocations(u.Locations), RawInput: u.Input, Content: wireContent(u.Content),
+		Locations: wireLocations(u.Locations), RawInput: wireInput(u.Input), Content: wireContent(u.Content),
 	}
 	if u.Kind != nil {
 		out.Kind = new(acp.ToolKind(*u.Kind))
@@ -92,6 +93,14 @@ func wireToolUpdate(u event.ToolUpdate) acp.ToolCallUpdate {
 		out.Status = new(acp.ToolCallStatus(*u.Status))
 	}
 	return out
+}
+
+// wireInput keeps an argument that is not there out of the message.
+func wireInput(input jsontext.Value) any {
+	if len(input) == 0 {
+		return nil
+	}
+	return input
 }
 
 func wireLocations(paths []string) []acp.ToolCallLocation {

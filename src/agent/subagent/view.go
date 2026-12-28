@@ -49,7 +49,7 @@ func (v *view) update(ctx context.Context, u event.Update) error {
 			v.waiting = map[string]bool{}
 		}
 		v.titles[id] = u.ToolCall.Title
-		if u.ToolCall.Input == nil {
+		if len(u.ToolCall.Input) == 0 {
 			v.waiting[id] = true
 			return nil
 		}
