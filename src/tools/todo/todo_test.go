@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/tools/todo"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestCheckReturnsTheListAndItsPlan(t *testing.T) {
@@ -28,11 +28,11 @@ func TestCheckReturnsTheListAndItsPlan(t *testing.T) {
 	require.Equal(t, "Run the tests", got.Items[1].Content)
 	// Two items in progress are counted and not refused.
 	require.Equal(t, 2, got.InProgress)
-	require.Equal(t, []acp.PlanEntry{
-		{Content: "Read the parser", Status: acp.PlanEntryStatusCompleted, Priority: acp.PlanEntryPriorityMedium},
-		{Content: "Running the tests", Status: acp.PlanEntryStatusInProgress, Priority: acp.PlanEntryPriorityHigh},
-		{Content: "Fix the bug", Status: acp.PlanEntryStatusInProgress, Priority: acp.PlanEntryPriorityMedium},
-		{Content: "Write the note", Status: acp.PlanEntryStatusPending, Priority: acp.PlanEntryPriorityLow},
+	require.Equal(t, []event.PlanEntry{
+		{Content: "Read the parser", Status: string(todo.Completed), Priority: string(todo.Medium)},
+		{Content: "Running the tests", Status: string(todo.InProgress), Priority: string(todo.High)},
+		{Content: "Fix the bug", Status: string(todo.InProgress), Priority: string(todo.Medium)},
+		{Content: "Write the note", Status: string(todo.Pending), Priority: string(todo.Low)},
 	}, got.Entries)
 }
 

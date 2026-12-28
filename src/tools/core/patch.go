@@ -7,14 +7,13 @@ import (
 	"slices"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/tools/patch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 type patchArgs struct {
@@ -27,7 +26,7 @@ func patchTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Rea
 	return tools.Tool{
 		Spec: spec, Effect: tools.Writes,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
-			desc := tools.Description{Title: "Apply patch", Kind: acp.ToolKindEdit}
+			desc := tools.Description{Title: "Apply patch", Kind: event.ToolKindEdit}
 			var args patchArgs
 			// A patch that cannot be read is reported by Run, to the model.
 			if err := json.Unmarshal(input, &args); err != nil {
@@ -48,9 +47,9 @@ func patchTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Rea
 					}
 					abs, err := roots.Resolve(path)
 					if err != nil {
-						return tools.Description{Title: "Apply patch", Kind: acp.ToolKindEdit}, nil
+						return tools.Description{Title: "Apply patch", Kind: event.ToolKindEdit}, nil
 					}
-					desc.Locations = append(desc.Locations, acp.ToolCallLocation{Path: abs})
+					desc.Locations = append(desc.Locations, abs)
 					desc.WritePaths = append(desc.WritePaths, abs)
 					if name := displayPath(env.Cwd, abs); !slices.Contains(names, name) {
 						names = append(names, name)
@@ -59,7 +58,7 @@ func patchTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Rea
 			}
 			switch {
 			case onlyDelete:
-				desc.Title, desc.Kind = "Delete "+strings.Join(names, ", "), acp.ToolKindDelete
+				desc.Title, desc.Kind = "Delete "+strings.Join(names, ", "), event.ToolKindDelete
 			case len(names) > 0:
 				desc.Title = "Edit " + strings.Join(names, ", ")
 			}
@@ -104,7 +103,7 @@ func patchTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Rea
 				}
 			}
 			if len(result.Content) > 0 && applyErr != nil {
-				result.Content = append(result.Content, tools.TextContent(text))
+				result.Content = append(result.Content, event.Text(text))
 			}
 			return result, nil
 		},

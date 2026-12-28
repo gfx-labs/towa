@@ -5,19 +5,22 @@ import (
 	"context"
 	"fmt"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
+	"github.com/gfx-labs/towa/src/tools/mcp"
+	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Result is how a turn ended.
 type Result struct {
-	StopReason acp.StopReason
+	StopReason event.StopReason
 	// Usage is what the turn's model requests used in total. It is nil when
 	// no request was made.
-	Usage *acp.Usage
+	Usage *event.Usage
 	// Stop is set when the turn ended for a reason other than the model
 	// ending it, and still has a stop reason to answer with: a configured
 	// limit, answered as max_turn_requests.
@@ -48,23 +51,23 @@ func (e *StopError) Unwrap() error { return e.Err }
 
 // Turn is one prompt and what a turn needs to answer it.
 type Turn struct {
-	SessionID acp.SessionId
+	SessionID event.SessionID
 	// Cwd is the session's working directory, an absolute path.
 	Cwd    string
-	Prompt []acp.ContentBlock
+	Prompt []transcript.Part
 	// Update sends one session update to the client. Updates reach the
 	// client in the order the calls return.
-	Update func(ctx context.Context, update acp.SessionUpdate) error
+	Update func(ctx context.Context, update event.Update) error
 
 	// Dirs are the session's additional directories, absolute paths.
 	Dirs []string
 	// SystemPrompt is the client's system prompt from session/new, nil when
 	// there is none. The context builder reads it.
-	SystemPrompt *acp.SystemPrompt
+	SystemPrompt *agentctx.SystemPrompt
 	// ForkPrompt is the saved system instruction for a fork, if enabled.
 	ForkPrompt string
 	// McpServers are the servers the client named on session/new.
-	McpServers []acp.McpServer
+	McpServers []mcp.Server
 	// ContextFiles are extra context files the client named on session/new,
 	// added to context.extra_files where the turn is assembled.
 	ContextFiles []string
@@ -84,7 +87,7 @@ type Turn struct {
 	// ParentID is the session that spawned this one as a subagent. It is
 	// written to the store when the turn creates the session, and must then
 	// be a UUID. It is not read for a session that exists.
-	ParentID acp.SessionId
+	ParentID event.SessionID
 	// Jobs is the background work of a subagent's session, made by the
 	// call that starts it so that messages reach it. Nil for a session the
 	// client opened, whose runtime makes its own.
@@ -96,23 +99,19 @@ type Turn struct {
 	// a session's own from session/new, or the ones a parent gives a
 	// subagent. The caller validates them.
 	Limits *config.Limits
-	// Client is what the client advertised in initialize.
-	Client acp.ClientCapabilities
 	// Sendable reports whether Update will send this update. Update returns
 	// nil without sending an update of a type the client did not advertise.
-	Sendable func(update acp.SessionUpdate) bool
+	Sendable func(update event.Update) bool
 	// Permit asks whether a tool call may run. It is called before every
 	// tool call. False means the call was rejected: the model is told so
 	// and the call does not run. A NotRunError gives the model a specific
 	// reason without stopping the turn. Other errors stop the turn.
 	// A nil Permit allows every call.
-	Permit func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error)
-	// Elicit sends elicitation/create to the client, scoped to the session.
-	// It is nil when the client did not advertise elicitation.
-	Elicit func(ctx context.Context, params acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error)
-	// ElicitationComplete sends elicitation/complete. It is set with Elicit.
-	ElicitationComplete func(ctx context.Context, params acp.CompleteElicitationNotification) error
-	// MessageMcp sends an MCP request to a server the client provides on
+	Permit func(ctx context.Context, tool string, effect tools.Effect, call event.ToolUpdate) (bool, error)
+	// Elicitation asks the user for an MCP server, through the client. It is
+	// nil when the client takes no elicitations.
+	Elicitation *mcp.Elicitation
+	// MessageMCP sends an MCP request to a server the client provides on
 	// the session's connection, for the acp servers in McpServers.
-	MessageMcp func(ctx context.Context, params acp.UnstableMessageMcpRequest) (acp.UnstableMessageMcpResponse, error)
+	MessageMCP mcp.ACPMessenger
 }

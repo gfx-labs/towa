@@ -6,7 +6,6 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
-	"github.com/gfx-labs/towa/src/prompt/agentctx"
 )
 
 // Initialize records what the client supports and answers with the protocol
@@ -33,7 +32,10 @@ func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.Init
 		sessions.AdditionalDirectories = &acp.SessionAdditionalDirectoriesCapabilities{}
 	}
 	if a.supports.SystemPrompt {
-		sessions.SystemPrompt = agentctx.Capabilities()
+		sessions.SystemPrompt = &acp.SessionSystemPromptCapabilities{
+			// Append is implied.
+			Mode: &acp.SessionSystemPromptModeCapabilities{Override: &acp.SessionSystemPromptOverrideCapabilities{}},
+		}
 	}
 	capabilities := acp.AgentCapabilities{SessionCapabilities: sessions, PromptCapabilities: a.supports.Prompt}
 	if a.store != nil {

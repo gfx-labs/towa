@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/batch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Batch takes the loop's dispatcher lookup, normally loop.BatchDispatcher.
@@ -37,7 +36,7 @@ func Batch(cfg config.ToolsBatch, dispatcher func(context.Context) (batch.Dispat
 		return tools.Tool{}, err
 	}
 	b := batchTool{cfg: cfg, dispatcher: dispatcher}
-	t := newTool(NameBatch, "Run several independent tool calls in one call and return every result. Each entry contains tool and that tool's own arguments as sibling fields, and nothing else. Calls that only read run at the same time, and a call that writes or executes runs in the order given. Do not batch calls that depend on each other's results, and do not nest batch.", acp.ToolKindExecute, schema)
+	t := newTool(NameBatch, "Run several independent tool calls in one call and return every result. Each entry contains tool and that tool's own arguments as sibling fields, and nothing else. Calls that only read run at the same time, and a call that writes or executes runs in the order given. Do not batch calls that depend on each other's results, and do not nest batch.", event.ToolKindExecute, schema)
 	t.Summary = "Run several independent tool calls in one call"
 	// Children can execute. Serialize the parent against outer calls as well.
 	t.Effect = tools.Executes
@@ -115,7 +114,7 @@ type batchResult struct{ tools.Result }
 
 func (r *batchResult) addText(text string) {
 	r.Parts = append(r.Parts, transcript.Part{Text: text})
-	r.Content = append(r.Content, tools.TextContent(text))
+	r.Content = append(r.Content, event.Text(text))
 }
 
 func formatBatch(calls []batch.Call, items []batch.Item) (tools.Result, error) {

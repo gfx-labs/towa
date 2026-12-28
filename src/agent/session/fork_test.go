@@ -28,6 +28,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/core"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestForkAndArchiveStoredSession(t *testing.T) {
@@ -124,7 +125,7 @@ func TestForkSettings(t *testing.T) {
 		}
 		shellName, _, _ := ostest.ShellToolNames()
 		shellCmd := ostest.ShellCommand("printf done > marker", "[IO.File]::WriteAllText('marker', 'done')")
-		d := loop.Dispatcher{Tools: tools.Set{Tools: all}, Env: env, Permit: turn.Permit, Update: func(acp.SessionToolCallUpdate) {}, Logger: slog.New(slog.DiscardHandler)}
+		d := loop.Dispatcher{Tools: tools.Set{Tools: all}, Env: env, Permit: turn.Permit, Update: func(event.ToolUpdate) {}, Logger: slog.New(slog.DiscardHandler)}
 		run := d.Run(ctx, []transcript.ToolCall{
 			{ID: "read", Name: "read", Input: []byte(`{"file_path":"notes.txt"}`)},
 			{ID: "exec", Name: shellName, Input: []byte(`{"command":` + strconv.Quote(shellCmd) + `}`)},
@@ -134,7 +135,7 @@ func TestForkSettings(t *testing.T) {
 		}
 		seen.tools = run.Results
 		turns <- seen
-		return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+		return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 	})
 	o.Store, o.Fork, o.Supports.SystemPrompt = st, loaded.Config.Fork, true
 	host, err := session.NewHost(o)

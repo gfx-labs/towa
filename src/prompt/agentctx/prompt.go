@@ -5,7 +5,6 @@ import (
 	"strings"
 	"unique"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/provider"
 )
 
@@ -64,47 +63,18 @@ type Prompt struct {
 	// SkillTool is the name of the tool that loads a skill. When it is
 	// empty the skills are listed with the path of their SKILL.md only.
 	SkillTool string
-	// Client is the systemPrompt of session/new, or nil.
-	Client *acp.SystemPrompt
+	// Client is the client's system prompt, or nil.
+	Client *SystemPrompt
 	// Fork is the system instruction saved with a fork, if enabled.
 	Fork string
 }
 
-// UnsupportedModeError reports a systemPrompt mode other than append and
-// override.
-type UnsupportedModeError struct {
-	Mode acp.SystemPromptMode
-}
-
-func (e *UnsupportedModeError) Error() string {
-	return fmt.Sprintf("agentctx: systemPrompt mode %q is not supported", string(e.Mode))
-}
-
-// ContentError reports systemPrompt content that cannot be used: no blocks,
-// or a block that is not text.
-type ContentError struct {
-	// Index is the block's position, or -1 when there are no blocks.
-	Index int
-	// Kind is the block's type, when it is known.
-	Kind string
-}
-
-func (e *ContentError) Error() string {
-	if e.Index < 0 {
-		return "agentctx: systemPrompt content is empty"
-	}
-	return fmt.Sprintf("agentctx: systemPrompt content[%d] is a %s block, and only text is supported", e.Index, e.Kind)
-}
-
-// Capabilities is what the agent advertises under
-// sessionCapabilities.systemPrompt: append, which the capability implies,
-// and override.
-func Capabilities() *acp.SessionSystemPromptCapabilities {
-	return &acp.SessionSystemPromptCapabilities{
-		Mode: &acp.SessionSystemPromptModeCapabilities{
-			Override: &acp.SessionSystemPromptOverrideCapabilities{},
-		},
-	}
+// SystemPrompt is a system prompt the client gave the session.
+type SystemPrompt struct {
+	// Override replaces the instruction sections with Text. Otherwise Text
+	// is added after them.
+	Override bool
+	Text     string
 }
 
 // Build returns the system prompt's sections in order: the instructions,
@@ -122,11 +92,10 @@ func Capabilities() *acp.SessionSystemPromptCapabilities {
 // the tool definitions, the MCP servers or the permissions, which are not
 // part of the prompt.
 func Build(p Prompt) ([]provider.SystemBlock, error) {
-	client, err := clientText(p.Client)
-	if err != nil {
-		return nil, err
+	var client SystemPrompt
+	if p.Client != nil {
+		client = *p.Client
 	}
-	override := p.Client != nil && p.Client.Mode == acp.SystemPromptModeOverride
 
 	var blocks []provider.SystemBlock
 	opening := func(name, text string) {
@@ -140,8 +109,8 @@ func Build(p Prompt) ([]provider.SystemBlock, error) {
 		}
 	}
 
-	if override {
-		opening(SectionClient, client)
+	if client.Override {
+		opening(SectionClient, client.Text)
 	} else {
 		opening(SectionPrompt, p.Instructions)
 		add(SectionTools, toolList(p.Tools))
@@ -163,8 +132,8 @@ func Build(p Prompt) ([]provider.SystemBlock, error) {
 		}
 		add(section.Name, section.Text)
 	}
-	if !override {
-		add(SectionClient, client)
+	if !client.Override {
+		add(SectionClient, client.Text)
 	}
 	// The dot keeps the name separate from configured section names.
 	add("towa.fork", p.Fork)
@@ -174,48 +143,6 @@ func Build(p Prompt) ([]provider.SystemBlock, error) {
 		blocks[i].Text = unique.Make(blocks[i].Text).Value()
 	}
 	return blocks, nil
-}
-
-// clientText checks the client's systemPrompt and returns its text.
-func clientText(sp *acp.SystemPrompt) (string, error) {
-	if sp == nil {
-		return "", nil
-	}
-	switch sp.Mode {
-	case acp.SystemPromptModeAppend, acp.SystemPromptModeOverride:
-	default:
-		return "", &UnsupportedModeError{Mode: sp.Mode}
-	}
-	if len(sp.Content) == 0 {
-		return "", &ContentError{Index: -1}
-	}
-	parts := make([]string, 0, len(sp.Content))
-	for i, block := range sp.Content {
-		if block.Text == nil {
-			return "", &ContentError{Index: i, Kind: blockKind(block)}
-		}
-		parts = append(parts, block.Text.Text)
-	}
-	text := strings.Join(parts, "\n\n")
-	if strings.TrimSpace(text) == "" {
-		return "", &ContentError{Index: -1}
-	}
-	return text, nil
-}
-
-func blockKind(b acp.ContentBlock) string {
-	switch {
-	case b.Image != nil:
-		return "image"
-	case b.Audio != nil:
-		return "audio"
-	case b.ResourceLink != nil:
-		return "resource_link"
-	case b.Resource != nil:
-		return "resource"
-	default:
-		return "unknown"
-	}
 }
 
 // toolList is one list item per tool: its name and what it does.

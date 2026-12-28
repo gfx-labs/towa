@@ -5,13 +5,13 @@ import (
 	"errors"
 	"slices"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/prompt/compact"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/provider/hostedimage"
 	"github.com/gfx-labs/towa/src/provider/hostedsearch"
 	"github.com/gfx-labs/towa/src/provider/router"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // turnLimitError carries a limit through a router's preparation callback.
@@ -143,17 +143,12 @@ func (tn *turn) applyCompaction(ctx context.Context, effects []transcript.Item) 
 		if effect.Usage != nil {
 			tn.tokenUsage(ctx, *effect.Usage)
 			if update, ok := tn.mapper.Usage(*effect.Usage, tn.cost.Add(*effect.Usage)); ok {
-				tn.send(ctx, acp.SessionUpdate{UsageUpdate: &update})
+				tn.send(ctx, event.Update{Context: &update})
 			}
 		}
 		if effect.Compaction != nil {
 			entry := tn.entries[len(tn.entries)-len(effects)+i]
-			update := acp.SessionUpdate{CompactionUpdate: &acp.SessionCompactionUpdate{
-				CompactionId: acp.CompactionId(entry.ID.String()), Status: acp.CompactionStatusCompleted,
-			}}
-			if effect.Compaction.Summary != "" {
-				update.CompactionUpdate.Summary = acp.PatchSet([]acp.ContentBlock{textBlock(effect.Compaction.Summary)})
-			}
+			update := event.Update{Compaction: &event.Compaction{ID: entry.ID.String(), Summary: effect.Compaction.Summary}}
 			if tn.t.Sendable != nil && tn.t.Sendable(update) {
 				tn.send(ctx, update)
 			}

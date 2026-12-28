@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
@@ -19,6 +17,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/shell"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 type readArgs struct {
@@ -31,7 +30,7 @@ func readTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Read
 	return tools.Tool{
 		Spec: spec, Effect: tools.ReadOnly,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
-			desc := tools.Description{Title: "Read file", Kind: acp.ToolKindRead}
+			desc := tools.Description{Title: "Read file", Kind: event.ToolKindRead}
 			var args readArgs
 			if err := json.Unmarshal(input, &args); err != nil {
 				return desc, nil
@@ -39,7 +38,7 @@ func readTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Read
 			path, err := fsops.RootsOf(env, cfg.Files).Resolve(args.Path)
 			if err == nil {
 				desc.Title = "Read " + displayPath(env.Cwd, path) + readRange(args.Offset, args.Limit)
-				desc.Locations = []acp.ToolCallLocation{{Path: path}}
+				desc.Locations = []string{path}
 			}
 			return desc, nil
 		},
@@ -96,7 +95,7 @@ func bashTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set, program st
 	return tools.Tool{
 		Spec: spec, Effect: tools.Executes,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
-			desc := tools.Description{Title: "Run command", Kind: acp.ToolKindExecute}
+			desc := tools.Description{Title: "Run command", Kind: event.ToolKindExecute}
 			var args bashArgs
 			if err := json.Unmarshal(input, &args); err != nil {
 				return desc, nil

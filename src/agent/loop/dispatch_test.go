@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
@@ -25,6 +24,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/batch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // took is how long each test tool works before it touches its file.
@@ -42,7 +42,7 @@ type bench struct {
 	mu      sync.Mutex
 	spans   map[string]span
 	runs    map[string]int
-	updates []acp.SessionToolCallUpdate
+	updates []event.ToolUpdate
 }
 
 type benchInput struct {
@@ -93,7 +93,7 @@ func (b *bench) set() tools.Set {
 			Effect: tools.ReadOnly,
 			Describe: func(input jsontext.Value) (tools.Description, error) {
 				in, err := parse(input)
-				return tools.Description{Title: "Read " + in.Path, Kind: acp.ToolKindRead, Locations: []acp.ToolCallLocation{{Path: in.Path}}}, err
+				return tools.Description{Title: "Read " + in.Path, Kind: event.ToolKindRead, Locations: []string{in.Path}}, err
 			},
 			Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 				return b.work(ctx, call.ID, func() (tools.Result, error) {
@@ -111,7 +111,7 @@ func (b *bench) set() tools.Set {
 			Effect: tools.Writes,
 			Describe: func(input jsontext.Value) (tools.Description, error) {
 				in, err := parse(input)
-				return tools.Description{Title: "Write " + in.Path, Kind: acp.ToolKindEdit, WritePaths: []string{in.Path}}, err
+				return tools.Description{Title: "Write " + in.Path, Kind: event.ToolKindEdit, WritePaths: []string{in.Path}}, err
 			},
 			Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 				return b.work(ctx, call.ID, func() (tools.Result, error) {
@@ -124,13 +124,13 @@ func (b *bench) set() tools.Set {
 			Spec:   provider.Tool{Name: "exec", InputSchema: schema("text")},
 			Effect: tools.Executes,
 			Describe: func(jsontext.Value) (tools.Description, error) {
-				return tools.Description{Title: "Run", Kind: acp.ToolKindExecute}, nil
+				return tools.Description{Title: "Run", Kind: event.ToolKindExecute}, nil
 			},
 			Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
-				if err := call.Env.Progress(ctx, []acp.ToolCallContent{tools.TextContent("one")}); err != nil {
+				if err := call.Env.Progress(ctx, []event.Content{event.Text("one")}); err != nil {
 					return tools.Result{}, err
 				}
-				if err := call.Env.Progress(ctx, []acp.ToolCallContent{tools.TextContent("two")}); err != nil {
+				if err := call.Env.Progress(ctx, []event.Content{event.Text("two")}); err != nil {
 					return tools.Result{}, err
 				}
 				return b.work(ctx, call.ID, func() (tools.Result, error) {
@@ -164,7 +164,7 @@ func (b *bench) dispatcher(set tools.Set) loop.Dispatcher {
 	return loop.Dispatcher{
 		Tools: set, Schemas: schemas, Repair: true,
 		Env: tools.Env{SessionID: "s", Cwd: b.dir},
-		Update: func(u acp.SessionToolCallUpdate) {
+		Update: func(u event.ToolUpdate) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			b.updates = append(b.updates, u)
@@ -220,7 +220,7 @@ func TestBatchUsesTheTurnsPermissionValidationAndBudget(t *testing.T) {
 		})
 		d := b.dispatcher(set)
 		d.Limited, d.Left = true, 4
-		d.Permit = func(_ context.Context, _ string, _ tools.Effect, update acp.ToolCallUpdate) (bool, error) {
+		d.Permit = func(_ context.Context, _ string, _ tools.Effect, update event.ToolUpdate) (bool, error) {
 			return update.Title == nil || *update.Title != "Write "+b.path("denied"), nil
 		}
 		done := d.Run(t.Context(), []transcript.ToolCall{{ID: "b", Name: "batch", Input: jsontext.Value(`{}`)}})
@@ -275,7 +275,7 @@ func TestCallsRunTogetherUnlessTheyConflict(t *testing.T) {
 		// replaces what the client has.
 		var contents []int
 		for _, u := range b.updates {
-			if u.ToolCallId == "e1" && u.Status == nil {
+			if u.ID == "e1" && u.Status == nil {
 				contents = append(contents, len(u.Content))
 			}
 		}
@@ -310,15 +310,15 @@ func TestEveryCallHasAResultAfterACancel(t *testing.T) {
 		assert.NoFileExists(t, b.path("exec.log"))
 
 		// Every call's last update ends it.
-		last := map[acp.ToolCallId]acp.ToolCallStatus{}
+		last := map[string]event.ToolStatus{}
 		for _, u := range b.updates {
 			if u.Status != nil {
-				last[u.ToolCallId] = *u.Status
+				last[u.ID] = *u.Status
 			}
 		}
-		assert.Equal(t, map[acp.ToolCallId]acp.ToolCallStatus{
-			"r1": acp.ToolCallStatusFailed, "w1": acp.ToolCallStatusFailed,
-			"w2": acp.ToolCallStatusFailed, "e1": acp.ToolCallStatusFailed,
+		assert.Equal(t, map[string]event.ToolStatus{
+			"r1": event.ToolFailed, "w1": event.ToolFailed,
+			"w2": event.ToolFailed, "e1": event.ToolFailed,
 		}, last)
 	})
 }
@@ -344,8 +344,8 @@ func TestCallsThatDoNotRunStillGetAResult(t *testing.T) {
 	b := newBench(t)
 	d := b.dispatcher(b.set())
 	d.Left, d.Limited, d.LimitKey = 2, true, config.KeyMaxToolCalls
-	d.Permit = func(_ context.Context, _ string, _ tools.Effect, c acp.ToolCallUpdate) (bool, error) {
-		return c.ToolCallId != "rejected", nil
+	d.Permit = func(_ context.Context, _ string, _ tools.Effect, c event.ToolUpdate) (bool, error) {
+		return c.ID != "rejected", nil
 	}
 	done := d.Run(t.Context(), []transcript.ToolCall{
 		call("nosuch", "delete_everything", benchInput{}),
@@ -385,7 +385,7 @@ func TestACallNamedInAnotherCaseRunsItsTool(t *testing.T) {
 		set.Tools = append(set.Tools, twin)
 		d := b.dispatcher(set)
 		var asked []string
-		d.Permit = func(_ context.Context, name string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+		d.Permit = func(_ context.Context, name string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 			asked = append(asked, name)
 			return true, nil
 		}
@@ -417,8 +417,8 @@ func TestAFailedPermissionRequestStopsTheBatch(t *testing.T) {
 	b := newBench(t)
 	d := b.dispatcher(b.set())
 	failure := errors.New("client went away")
-	d.Permit = func(_ context.Context, _ string, _ tools.Effect, c acp.ToolCallUpdate) (bool, error) {
-		if c.ToolCallId == "w2" {
+	d.Permit = func(_ context.Context, _ string, _ tools.Effect, c event.ToolUpdate) (bool, error) {
+		if c.ID == "w2" {
 			return false, failure
 		}
 		return true, nil

@@ -4,8 +4,7 @@ import (
 	"context"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
-	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // view shows a child's turn under the parent's tool call. A tool call update
@@ -28,62 +27,60 @@ import (
 //
 // The loop sends a turn's updates one at a time, so a view needs no lock.
 type view struct {
-	progress func(ctx context.Context, content []acp.ToolCallContent) error
+	progress func(ctx context.Context, content []event.Content) error
 	text     strings.Builder
-	titles   map[acp.ToolCallId]string
+	titles   map[string]string
 	// waiting holds the calls announced without their argument, which have
 	// no line yet.
-	waiting map[acp.ToolCallId]bool
+	waiting map[string]bool
 }
 
-func (v *view) update(ctx context.Context, u acp.SessionUpdate) error {
+func (v *view) update(ctx context.Context, u event.Update) error {
 	if v.progress == nil {
 		return nil
 	}
 	switch {
-	case u.AgentMessageChunk != nil:
-		if text := u.AgentMessageChunk.Content.Text; text != nil {
-			v.text.WriteString(text.Text)
-		}
+	case u.Agent != nil:
+		v.text.WriteString(u.Agent.Text)
 	case u.ToolCall != nil:
-		id := u.ToolCall.ToolCallId
+		id := u.ToolCall.ID
 		if v.titles == nil {
-			v.titles = map[acp.ToolCallId]string{}
-			v.waiting = map[acp.ToolCallId]bool{}
+			v.titles = map[string]string{}
+			v.waiting = map[string]bool{}
 		}
 		v.titles[id] = u.ToolCall.Title
-		if u.ToolCall.RawInput == nil {
+		if u.ToolCall.Input == nil {
 			v.waiting[id] = true
 			return nil
 		}
 		return v.started(ctx, id)
-	case u.ToolCallUpdate != nil:
-		id := u.ToolCallUpdate.ToolCallId
-		if title := u.ToolCallUpdate.Title; title != nil {
+	case u.ToolUpdate != nil:
+		id := u.ToolUpdate.ID
+		if title := u.ToolUpdate.Title; title != nil {
 			v.titles[id] = *title
 		}
-		status := u.ToolCallUpdate.Status
+		status := u.ToolUpdate.Status
 		if v.waiting[id] {
 			if err := v.started(ctx, id); err != nil {
 				return err
 			}
 		}
-		if status == nil || *status != acp.ToolCallStatusFailed {
+		if status == nil || *status != event.ToolFailed {
 			return nil
 		}
 		line := "failed: " + v.titles[id]
-		return v.progress(ctx, []acp.ToolCallContent{tools.TextContent(line)})
+		return v.progress(ctx, []event.Content{event.Text(line)})
 	}
 	return nil
 }
 
 // started adds the line of a call, after the text the child wrote before it.
-func (v *view) started(ctx context.Context, id acp.ToolCallId) error {
+func (v *view) started(ctx context.Context, id string) error {
 	delete(v.waiting, id)
-	var content []acp.ToolCallContent
+	var content []event.Content
 	if v.text.Len() > 0 {
-		content = append(content, tools.TextContent(v.text.String()))
+		content = append(content, event.Text(v.text.String()))
 		v.text.Reset()
 	}
-	return v.progress(ctx, append(content, tools.TextContent(v.titles[id])))
+	return v.progress(ctx, append(content, event.Text(v.titles[id])))
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // envStoreRoot makes the test binary serve an agent on standard input and
@@ -93,7 +94,7 @@ func storedTurn(st store.Store) session.TurnFunc {
 		if err != nil {
 			return loop.Result{}, err
 		}
-		text := turn.Prompt[0].Text.Text
+		text := turn.Prompt[0].Text
 		var hidden []transcript.Item
 		if text == "compact" {
 			hidden = append(hidden, transcript.Item{Compaction: &transcript.Compaction{
@@ -128,7 +129,7 @@ func storedTurn(st store.Store) session.TurnFunc {
 				}
 			}
 		}
-		return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+		return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 	}
 }
 

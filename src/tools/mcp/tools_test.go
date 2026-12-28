@@ -17,7 +17,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
@@ -39,9 +38,9 @@ func TestSessionServersWinByName(t *testing.T) {
 		}
 		return "", false
 	}
-	session := []acp.McpServer{
-		{Stdio: &acp.McpServerStdio{Name: "worker", Command: "/bin/worker", Args: []string{"--x"}, Env: []acp.EnvVariable{{Name: "K", Value: "v"}}}},
-		{Sse: &acp.McpServerSseInline{Name: "linear", Url: "https://session.example/sse", Headers: []acp.HttpHeader{{Name: "X-S", Value: "1"}}}},
+	session := []Server{
+		{Name: "worker", Transport: config.MCPTransportStdio, Command: "/bin/worker", Args: []string{"--x"}, Env: []string{"K=v"}},
+		{Name: "linear", Transport: config.MCPTransportSSE, URL: "https://session.example/sse", Headers: map[string]string{"X-S": "1"}},
 	}
 	got, err := Servers(cfg, session, env)
 	require.NoError(t, err)
@@ -75,13 +74,13 @@ func TestSessionServersWinByName(t *testing.T) {
 
 func TestServersThatCannotBeUsedAreErrors(t *testing.T) {
 	cfg := defaultConfig(t)
-	for name, session := range map[string][]acp.McpServer{
-		"acp transport":   {{Acp: &acp.McpServerAcpInline{Name: "a"}}},
+	for name, session := range map[string][]Server{
+		"acp transport":   {{Name: "a", Transport: TransportACP}},
 		"no transport":    {{}},
-		"no name":         {{Stdio: &acp.McpServerStdio{Command: "/bin/x"}}},
-		"no command":      {{Stdio: &acp.McpServerStdio{Name: "a"}}},
-		"not a URL":       {{Http: &acp.McpServerHttpInline{Name: "a", Url: "mcp.example"}}},
-		"same name twice": {{Stdio: &acp.McpServerStdio{Name: "a", Command: "/bin/x"}}, {Stdio: &acp.McpServerStdio{Name: "a", Command: "/bin/y"}}},
+		"no name":         {{Transport: config.MCPTransportStdio, Command: "/bin/x"}},
+		"no command":      {{Name: "a", Transport: config.MCPTransportStdio}},
+		"not a URL":       {{Name: "a", Transport: config.MCPTransportStreamableHTTP, URL: "mcp.example"}},
+		"same name twice": {{Name: "a", Transport: config.MCPTransportStdio, Command: "/bin/x"}, {Name: "a", Transport: config.MCPTransportStdio, Command: "/bin/y"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Servers(cfg, session, noEnv)
@@ -117,9 +116,9 @@ func TestDirectAndMetaTools(t *testing.T) {
 	cfg.SearchResults = 2
 	cfg.Servers = []config.MCPServer{{Name: "remote", Transport: config.MCPTransportStreamableHTTP, URL: remote.URL}}
 	worker := stdioServer(t, "worker", modeServe)
-	servers, err := Servers(cfg, []acp.McpServer{{Stdio: &acp.McpServerStdio{
-		Name: worker.Name, Command: worker.Command, Env: []acp.EnvVariable{{Name: serverModeEnv, Value: modeServe}},
-	}}}, noEnv)
+	servers, err := Servers(cfg, []Server{{
+		Name: worker.Name, Transport: config.MCPTransportStdio, Command: worker.Command, Env: []string{serverModeEnv + "=" + modeServe},
+	}}, noEnv)
 	require.NoError(t, err)
 	m := newTestManager(t, Options{Config: cfg, Servers: servers, HTTPClient: newCountingClient().Client})
 

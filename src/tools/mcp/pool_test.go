@@ -12,7 +12,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/ostest"
 )
@@ -136,7 +135,7 @@ func TestSharedServerNeedsItsPool(t *testing.T) {
 	// is not shared, so it gets its own connection.
 	cfg := defaultConfig(t)
 	cfg.Servers = []config.MCPServer{{Name: "shared", Transport: config.MCPTransportStdio, Command: shared.Command, Shared: true}}
-	merged, err := Servers(cfg, []acp.McpServer{{Stdio: &acp.McpServerStdio{Name: "shared", Command: shared.Command}}}, noEnv)
+	merged, err := Servers(cfg, []Server{{Name: "shared", Transport: config.MCPTransportStdio, Command: shared.Command}}, noEnv)
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	require.True(t, merged[0].FromSession)

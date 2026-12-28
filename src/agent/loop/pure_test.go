@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
@@ -18,6 +17,7 @@ import (
 	"github.com/gfx-labs/towa/src/provider/router"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestExceededNamesTheLimitThatIsUsedUp(t *testing.T) {
@@ -46,7 +46,7 @@ func TestExceededNamesTheLimitThatIsUsedUp(t *testing.T) {
 	assert.Equal(t, config.KeyMaxWall, key)
 
 	result := loop.LimitResult(key, spent)
-	assert.Equal(t, acp.StopReasonMaxTurnRequests, result.StopReason)
+	assert.Equal(t, event.StopReasonMaxTurnRequests, result.StopReason)
 	assert.Equal(t, &harness.Stop{Kind: harness.StopLimit, Limit: config.KeyMaxWall}, result.Stop)
 	// The totals: input excludes the cache counts, the total includes them.
 	require.NotNil(t, result.Usage)
@@ -228,14 +228,14 @@ func TestResponseShowsEachPieceOnce(t *testing.T) {
 	add := func(e provider.Event) {
 		for _, u := range r.Add(nil, m, e) {
 			switch {
-			case u.AgentMessageChunk != nil:
-				shown = append(shown, "text:"+u.AgentMessageChunk.Content.Text.Text)
-			case u.AgentThoughtChunk != nil:
-				shown = append(shown, "thought:"+u.AgentThoughtChunk.Content.Text.Text)
+			case u.Agent != nil:
+				shown = append(shown, "text:"+u.Agent.Text)
+			case u.Thought != nil:
+				shown = append(shown, "thought:"+u.Thought.Text)
 			case u.ToolCall != nil:
-				shown = append(shown, "call:"+string(u.ToolCall.ToolCallId))
-			case u.ToolCallUpdate != nil:
-				shown = append(shown, "update:"+string(u.ToolCallUpdate.ToolCallId))
+				shown = append(shown, "call:"+u.ToolCall.ID)
+			case u.ToolUpdate != nil:
+				shown = append(shown, "update:"+u.ToolUpdate.ID)
 			}
 		}
 	}
@@ -275,6 +275,6 @@ func TestResponseKeepsACallUnderItsToolsName(t *testing.T) {
 	var r loop.Response
 	shown := r.Add(nil, m, provider.Event{Item: &transcript.Item{ToolCall: &transcript.ToolCall{ID: "c1", Name: "Read"}}})
 	require.Len(t, shown, 1)
-	assert.Equal(t, "read", *shown[0].ToolCall.Name)
+	assert.Equal(t, "read", shown[0].ToolCall.Name)
 	assert.Equal(t, "read", r.Calls()[0].Name, "the transcript holds the name the call ran under")
 }

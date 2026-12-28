@@ -14,12 +14,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/provider/providertest"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // BenchmarkTurnOnLongSession runs the recorded read turn (two model calls
@@ -45,11 +45,11 @@ func benchmarkTurn(b *testing.B, keep bool) {
 		l, err = loop.New(opts)
 		require.NoError(b, err)
 	}
-	sessions := make([]acp.SessionId, count)
+	sessions := make([]event.SessionID, count)
 	for i := range sessions {
 		sessions[i] = seedSession(b, f, 400)
 	}
-	update := func(context.Context, acp.SessionUpdate) error { return nil }
+	update := func(context.Context, event.Update) error { return nil }
 	if keep {
 		_, err := l.Run(b.Context(), f.Turn(sessions[0], update))
 		require.NoError(b, err)
@@ -92,7 +92,7 @@ func replay(t testing.TB) string {
 
 // seedSession stores a session of rounds rounds of five entries: a prompt, a
 // read and its result, an answer and its usage.
-func seedSession(t testing.TB, f *looptest.Fixture, rounds int) acp.SessionId {
+func seedSession(t testing.TB, f *looptest.Fixture, rounds int) event.SessionID {
 	now := time.Now()
 	output := strings.Repeat("output line\n", 20)
 	id := uuid.NewV7()
@@ -114,5 +114,5 @@ func seedSession(t testing.TB, f *looptest.Fixture, rounds int) acp.SessionId {
 		}
 	}
 	require.NoError(t, f.Store.Append(t.Context(), id, batch))
-	return acp.SessionId(id.String())
+	return event.SessionID(id.String())
 }

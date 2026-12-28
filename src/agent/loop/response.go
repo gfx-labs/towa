@@ -4,22 +4,22 @@ import (
 	"slices"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
-// StopReason is the ACP stop reason for a response the model ended. It
+// StopReason is the stop reason for a response the model ended. It
 // reports false for tool use, which does not end a turn, and for a reason
 // outside provider's list.
-func StopReason(stop provider.StopReason) (acp.StopReason, bool) {
+func StopReason(stop provider.StopReason) (event.StopReason, bool) {
 	switch stop {
 	case provider.StopEndTurn:
-		return acp.StopReasonEndTurn, true
+		return event.StopReasonEndTurn, true
 	case provider.StopMaxTokens:
-		return acp.StopReasonMaxTokens, true
+		return event.StopReasonMaxTokens, true
 	case provider.StopRefusal:
-		return acp.StopReasonRefusal, true
+		return event.StopReasonRefusal, true
 	}
 	return "", false
 }
@@ -47,7 +47,7 @@ type Response struct {
 // client, so that a caller reuses one slice for every event.
 // A finished text or thinking item is shown only when no delta came for it,
 // since its deltas already showed it.
-func (r *Response) Add(dst []acp.SessionUpdate, m Mapper, e provider.Event) []acp.SessionUpdate {
+func (r *Response) Add(dst []event.Update, m Mapper, e provider.Event) []event.Update {
 	r.arrived = true
 	switch {
 	case e.TextDelta != "":
@@ -87,14 +87,14 @@ func (r *Response) Add(dst []acp.SessionUpdate, m Mapper, e provider.Event) []ac
 			call := m.ToolCall(*item.ToolCall)
 			i := slices.Index(r.writing, item.ToolCall.ID)
 			if i < 0 {
-				return append(dst, acp.SessionUpdate{ToolCall: &call})
+				return append(dst, event.Update{ToolCall: &call})
 			}
 			// The call was announced under its name. Now that its argument
 			// is whole it gets its title, kind, locations and input.
 			r.writing = slices.Delete(r.writing, i, i+1)
-			return append(dst, acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{
-				ToolCallId: call.ToolCallId, Title: &call.Title, Kind: &call.Kind,
-				Locations: call.Locations, RawInput: call.RawInput,
+			return append(dst, event.Update{ToolUpdate: &event.ToolUpdate{
+				ID: call.ID, Title: &call.Title, Kind: &call.Kind,
+				Locations: call.Locations, Input: call.Input,
 			}})
 		case item.Native != nil:
 			return append(dst, Hosted(item)...)
@@ -108,17 +108,17 @@ func (r *Response) Add(dst []acp.SessionUpdate, m Mapper, e provider.Event) []ac
 }
 
 // progress announces a call the model has started writing, once, when it
-// has an id and a name. The pieces of its argument are not shown: ACP has
-// no update for part of an argument, and the whole one follows. The tool
+// has an id and a name. The pieces of its argument are not shown: the
+// whole one follows. The tool
 // describes the call with no input yet, so the client sees its kind and
 // title from the first frame.
-func (r *Response) progress(dst []acp.SessionUpdate, m Mapper, p provider.ToolCallProgress) []acp.SessionUpdate {
+func (r *Response) progress(dst []event.Update, m Mapper, p provider.ToolCallProgress) []event.Update {
 	if p.ID == "" || p.Name == "" || slices.Contains(r.writing, p.ID) {
 		return dst
 	}
 	r.writing = append(r.writing, p.ID)
 	call := m.ToolCall(transcript.ToolCall{ID: p.ID, Name: p.Name})
-	return append(dst, acp.SessionUpdate{ToolCall: &call})
+	return append(dst, event.Update{ToolCall: &call})
 }
 
 // Writing returns the ids of the calls that were announced and never

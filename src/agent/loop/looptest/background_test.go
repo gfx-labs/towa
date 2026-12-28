@@ -7,13 +7,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
-	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // The client's next prompt takes the place of a turn that only waits for
@@ -31,15 +30,12 @@ func TestBackgroundWorkGoesOnPastTheNextPromptAndStopsOnACancel(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
 		var waiting []bool
-		turn := f.Turn(acp.SessionId(uuid.NewV7().String()), func(_ context.Context, u acp.SessionUpdate) error {
-			if u.SessionInfoUpdate == nil {
+		turn := f.Turn(event.SessionID(uuid.NewV7().String()), func(_ context.Context, u event.Update) error {
+			if u.Waiting == nil {
 				return nil
 			}
-			added, ok, err := harness.FromMeta(u.SessionInfoUpdate.Meta)
-			require.NoError(t, err)
-			require.True(t, ok)
-			waiting = append(waiting, *added.Waiting)
-			if *added.Waiting {
+			waiting = append(waiting, *u.Waiting)
+			if *u.Waiting {
 				cancel(cause)
 			}
 			return nil
@@ -52,7 +48,7 @@ func TestBackgroundWorkGoesOnPastTheNextPromptAndStopsOnACancel(t *testing.T) {
 	}
 
 	result := run(loop.ErrNextPrompt, func(turn *loop.Turn) {
-		turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+		turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 			_, err := set.StartAgent(context.WithoutCancel(ctx), "call", "work", func(ctx context.Context, _ *jobs.Job) (transcript.Outcome, string) {
 				<-ctx.Done()
 				return transcript.OutcomeCancelled, "stopped"
@@ -60,11 +56,11 @@ func TestBackgroundWorkGoesOnPastTheNextPromptAndStopsOnACancel(t *testing.T) {
 			return true, err
 		}
 	})
-	require.Equal(t, acp.StopReasonEndTurn, result.StopReason)
+	require.Equal(t, event.StopReasonEndTurn, result.StopReason)
 	require.Contains(t, result.Final, "7421")
 	require.True(t, set.Running())
 
 	result = run(nil, func(turn *loop.Turn) { turn.Prompt, turn.Wait = nil, true })
-	require.Equal(t, acp.StopReasonCancelled, result.StopReason)
+	require.Equal(t, event.StopReasonCancelled, result.StopReason)
 	require.False(t, set.Running())
 }

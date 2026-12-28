@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/provider/models"
 	"github.com/gfx-labs/towa/src/provider/router"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // StopKind returns the stop kind a client sees for a provider's reason. It
@@ -80,14 +79,10 @@ func StopFor(err error) error {
 // Notice is the notice a client gets for a retry or fallback of the
 // router: a warning whose title names the move and whose description holds
 // the provider's message.
-func Notice(m router.Move) *acp.SessionUpdateNotice {
+func Notice(m router.Move) *event.Notice {
 	title := fmt.Sprintf("%s on %s, retrying in %s", m.Err.Reason, m.From, m.Wait.Round(time.Millisecond))
 	if m.Kind == router.MoveFallback {
 		title = fmt.Sprintf("%s on %s, falling back to %s", m.Err.Reason, m.From, m.To)
 	}
-	notice := &acp.SessionUpdateNotice{SessionUpdate: "notice", Severity: acp.NoticeSeverityWarning, Title: title}
-	if m.Err.Message != "" {
-		notice.Description = &m.Err.Message
-	}
-	return notice
+	return &event.Notice{Title: title, Description: m.Err.Message}
 }

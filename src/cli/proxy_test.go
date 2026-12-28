@@ -25,11 +25,11 @@ import (
 	"time"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/provider/providertest"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,7 +45,7 @@ const (
 
 type proxyTurnResult struct {
 	Final              string                  `json:"final"`
-	Stop               acp.StopReason          `json:"stop"`
+	Stop               event.StopReason        `json:"stop"`
 	StoredResults      []transcript.ToolResult `json:"stored_results"`
 	CertificateFailure bool                    `json:"certificate_failure"`
 	Error              string                  `json:"error"`
@@ -116,7 +116,7 @@ func TestARecordedTurnThroughHTTPSProxy(t *testing.T) {
 	got := child(true)
 	require.Empty(t, got.Error)
 	require.False(t, got.CertificateFailure)
-	require.Equal(t, acp.StopReasonEndTurn, got.Stop)
+	require.Equal(t, event.StopReasonEndTurn, got.Stop)
 	require.Contains(t, got.Final, "7421")
 	require.Len(t, got.StoredResults, 1)
 	require.Equal(t, looptest.ReadToolName, got.StoredResults[0].Name)
@@ -145,7 +145,7 @@ func runProxyTurnChild(t *testing.T) {
 	t.Helper()
 	f := looptest.At(t, looptest.ReadTurn, os.Getenv(proxyTurnBase))
 	id := uuid.NewV7()
-	turn := f.Turn(acp.SessionId(id.String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn := f.Turn(event.SessionID(id.String()), func(context.Context, event.Update) error { return nil })
 	result, err := f.Loop.Run(t.Context(), turn)
 	report := proxyTurnResult{Final: result.Final, Stop: result.StopReason}
 	if err != nil {

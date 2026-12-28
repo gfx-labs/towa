@@ -11,6 +11,7 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/session"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestStoredSessionRetainsTurnSettings(t *testing.T) {
@@ -41,8 +42,8 @@ func TestStoredSessionRetainsTurnSettings(t *testing.T) {
 			require.Equal(t, []string{"notes.md"}, turn.ContextFiles)
 			require.Equal(t, []string{absTestPath("skills")}, turn.SkillsDirs)
 			require.NotNil(t, turn.SystemPrompt)
-			require.Equal(t, "be brief", turn.SystemPrompt.Content[0].Text.Text)
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			require.Equal(t, "be brief", turn.SystemPrompt.Text)
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		})
 	})
 	next.Send(initialize, loadRequest(`1`, id, workDir))

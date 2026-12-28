@@ -15,7 +15,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/subagent"
 	"github.com/gfx-labs/towa/src/auth"
@@ -26,6 +25,7 @@ import (
 	"github.com/gfx-labs/towa/src/provider/router"
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/support/httpclient"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // limitedName and recordedName are the configured models of rateLimited.
@@ -92,7 +92,7 @@ func rateLimited(t *testing.T) (*loop.Loop, loop.Turn, *atomic.Int64) {
 		require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte(text), 0o600))
 	}
 	f := &Fixture{Cwd: cwd, scenario: ReadTurn}
-	turn := f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn := f.Turn(event.SessionID(uuid.NewV7().String()), func(context.Context, event.Update) error { return nil })
 	return l, turn, &limitedRequests
 }
 

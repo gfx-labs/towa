@@ -9,10 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/provider/providertest"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // TestRecord runs each scenario's turn against the Ollama server and writes
@@ -36,13 +36,13 @@ func TestRecord(t *testing.T) {
 				}
 				return seq
 			})
-			turn := f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+			turn := f.Turn(event.SessionID(uuid.NewV7().String()), func(context.Context, event.Update) error { return nil })
 			result, err := f.Loop.Run(t.Context(), turn)
 			t.Logf("result %+v, error %v", result, err)
 			require.Equal(t, s.Requests, f.Served(), "the turn made another number of requests than the scenario says")
 			if s.Name == ReadTurn.Name {
 				require.NoError(t, err)
-				require.Equal(t, acp.StopReasonEndTurn, result.StopReason)
+				require.Equal(t, event.StopReasonEndTurn, result.StopReason)
 				require.Contains(t, result.Final, "7421")
 			} else {
 				var stopped *loop.StopError

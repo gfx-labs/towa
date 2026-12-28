@@ -3,9 +3,8 @@ package loop
 import (
 	"context"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 type spendKey struct{}
@@ -50,7 +49,7 @@ func (tn *turn) usage(ctx context.Context, u transcript.Usage) {
 	tn.add(u)
 	tn.tokenUsage(ctx, u)
 	if update, ok := tn.mapper.Usage(u, tn.cost.Add(u)); ok {
-		tn.send(ctx, acp.SessionUpdate{UsageUpdate: &update})
+		tn.send(ctx, event.Update{Context: &update})
 	}
 }
 

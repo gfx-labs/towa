@@ -18,8 +18,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/auth"
@@ -36,6 +34,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/repair"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func run(t *testing.T, tool tools.Tool, input string, env tools.Env) tools.Result {
@@ -84,7 +83,7 @@ func TestConversationSearchRunsOnFullStoredHistory(t *testing.T) {
 	}
 	tool, err := extras.ConversationSearch(searchConfig(), st)
 	require.NoError(t, err)
-	env := tools.Env{SessionID: acp.SessionId(parent.String())}
+	env := tools.Env{SessionID: event.SessionID(parent.String())}
 	res := run(t, tool, `{"query":"QUOKKA","stats":true,"turns":{"start":0,"end":2}}`, env)
 	require.Equal(t, transcript.OutcomeCompleted, res.Outcome)
 	require.Contains(t, text(res), "Found 2 matches")
@@ -210,11 +209,9 @@ func TestBatchRunsRealToolsThroughLoopAndRejectsNesting(t *testing.T) {
 	schemas, err := loop.Schemas(set)
 	require.NoError(t, err)
 	var shown strings.Builder
-	d := loop.Dispatcher{Tools: set, Schemas: schemas, Logger: slog.New(slog.DiscardHandler), Update: func(update acp.SessionToolCallUpdate) {
+	d := loop.Dispatcher{Tools: set, Schemas: schemas, Logger: slog.New(slog.DiscardHandler), Update: func(update event.ToolUpdate) {
 		for _, content := range update.Content {
-			if content.Content != nil && content.Content.Content.Text != nil {
-				shown.WriteString(content.Content.Content.Text.Text)
-			}
+			shown.WriteString(content.Part.Text)
 		}
 	}}
 	res := d.Run(t.Context(), []transcript.ToolCall{{ID: "batch1", Name: bt.Spec.Name, Input: jsontext.Value(`{"tool_calls":[{"tool":"skill_manage","intent":"Read skill","name":"audit"},{"tool":"skill_manage","intent":"Missing skill","name":"absent"}]}`)}})
@@ -248,7 +245,7 @@ func TestBatchEntryIsTheToolAndItsOwnArguments(t *testing.T) {
 	set := tools.Set{Tools: append(fileTools, bt)}
 	schemas, err := loop.Schemas(set)
 	require.NoError(t, err)
-	d := loop.Dispatcher{Tools: set, Schemas: schemas, Env: env, Logger: slog.New(slog.DiscardHandler), Update: func(acp.SessionToolCallUpdate) {}}
+	d := loop.Dispatcher{Tools: set, Schemas: schemas, Env: env, Logger: slog.New(slog.DiscardHandler), Update: func(event.ToolUpdate) {}}
 
 	res := d.Run(t.Context(), []transcript.ToolCall{{ID: "batch1", Name: bt.Spec.Name, Input: jsontext.Value(`{"tool_calls":[{"tool":"read","file_path":"a.txt"},{"tool":"read","file_path":"b.txt"}]}`)}})
 	require.NoError(t, res.Err)
@@ -277,7 +274,7 @@ func TestBatchEntriesInTheFunctionsNamespaceRunAndTheirJobsEndUnderTheBatch(t *t
 	set := tools.Set{Tools: append(fileTools, bt)}
 	schemas, err := loop.Schemas(set)
 	require.NoError(t, err)
-	d := loop.Dispatcher{Tools: set, Schemas: schemas, Env: env, Logger: slog.New(slog.DiscardHandler), Update: func(acp.SessionToolCallUpdate) {}}
+	d := loop.Dispatcher{Tools: set, Schemas: schemas, Env: env, Logger: slog.New(slog.DiscardHandler), Update: func(event.ToolUpdate) {}}
 
 	shellName, _, _ := ostest.ShellToolNames()
 	shellCmd := ostest.ShellCommand("printf 'hello\\n\\n'", "[Console]::Out.Write(\"hello`n`n\")")

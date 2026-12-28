@@ -17,6 +17,8 @@ import (
 	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func request(id, method, params string) string {
@@ -24,7 +26,7 @@ func request(id, method, params string) string {
 }
 
 func endsTurn(context.Context, loop.Turn) (loop.Result, error) {
-	return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+	return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 }
 
 // create initializes with the given client capabilities and creates a
@@ -51,10 +53,8 @@ func createWithCommands(t *testing.T, w *acptest.Wire, clientCapabilities, extra
 // An old client decodes an update type it does not know as another type,
 // without an error. So the same turn reaches two clients differently.
 func TestUpdatesBehindAClientCapabilityAreSentOnlyWhenAdvertised(t *testing.T) {
-	notice := acp.SessionUpdate{Notice: &acp.SessionUpdateNotice{SessionUpdate: "notice", Severity: "info", Title: "fell back to another account"}}
-	message := acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-		Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: "done"}},
-	}}
+	notice := event.Update{Notice: &event.Notice{Title: "fell back to another account"}}
+	message := event.Update{Agent: &transcript.Part{Text: "done"}}
 	tests := []struct {
 		name         string
 		capabilities string
@@ -70,10 +70,9 @@ func TestUpdatesBehindAClientCapabilityAreSentOnlyWhenAdvertised(t *testing.T) {
 				w := serve(t, func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
 					// The turn can ask first, and is told what the client said.
 					require.Equal(t, tt.wantNotice, turn.Sendable(notice))
-					require.Equal(t, tt.wantNotice, turn.Client.Terminal)
 					require.NoError(t, turn.Update(ctx, notice))
 					require.NoError(t, turn.Update(ctx, message))
-					return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+					return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 				})
 				id := string(create(t, w, tt.capabilities, "").SessionId)
 
@@ -204,12 +203,12 @@ func TestAskModeAsksBeforeAToolThatWritesOrExecutes(t *testing.T) {
 			var got []bool
 			for _, c := range calls {
 				title := "run " + c.tool
-				ok, err := turn.Permit(ctx, c.tool, c.effect, acp.ToolCallUpdate{ToolCallId: "call-1", Title: &title})
+				ok, err := turn.Permit(ctx, c.tool, c.effect, event.ToolUpdate{ID: "call-1", Title: &title})
 				require.NoError(t, err)
 				got = append(got, ok)
 			}
 			permitted <- got
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		})
 		id := string(create(t, w, `{}`, `,"_meta":{"towa":{"mode":"ask"}}`).SessionId)
 
@@ -245,9 +244,9 @@ func TestAskModeAsksBeforeAToolThatWritesOrExecutes(t *testing.T) {
 // side notices first.
 func TestCancelledTurnEndsItsPermissionRequest(t *testing.T) {
 	asks := func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
-		_, err := turn.Permit(ctx, "shell", tools.Executes, acp.ToolCallUpdate{ToolCallId: "call-1"})
+		_, err := turn.Permit(ctx, "shell", tools.Executes, event.ToolUpdate{ID: "call-1"})
 		if err == nil {
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		}
 		return loop.Result{}, err
 	}
@@ -288,7 +287,7 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		turns := make(chan loop.Turn, 1)
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			turns <- turn
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		}, func(o *session.Options) {
 			o.Supports = session.Supports{
 				AdditionalDirectories: true,
@@ -331,10 +330,10 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		w.Await(`1`)
 		turn := <-turns
 		require.Equal(t, []string{absTestPath("lib")}, turn.Dirs)
-		require.Equal(t, acp.SystemPromptModeAppend, turn.SystemPrompt.Mode)
-		require.Equal(t, "be brief", turn.SystemPrompt.Content[0].Text.Text)
+		require.False(t, turn.SystemPrompt.Override)
+		require.Equal(t, "be brief", turn.SystemPrompt.Text)
 		require.Len(t, turn.McpServers, 1)
-		require.Equal(t, "docs", turn.McpServers[0].Http.Name)
+		require.Equal(t, "docs", turn.McpServers[0].Name)
 		require.Equal(t, workDir+"/sub", turn.Cwd)
 		require.Equal(t, []string{"notes.md"}, turn.ContextFiles)
 		require.Equal(t, []string{"~/skills"}, turn.SkillsDirs)
@@ -383,7 +382,7 @@ func TestImageContentReachesTheTurnWhenTheProviderTakesIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			require.Equal(t, "image/png", turn.Prompt[0].Image.MimeType)
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		}, func(o *session.Options) { o.Supports.Prompt.Image = true })
 		id := start(t, w)
 		w.Send(request(`1`, "session/prompt", `{"sessionId":"`+id+`","prompt":[{"type":"image","data":"","mimeType":"image/png"}]}`))
@@ -398,7 +397,7 @@ func TestRegisteredConfigOptionIsListedSetAndAppliedToTheTurn(t *testing.T) {
 		seen := make(chan string, 1)
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			seen <- turn.Cwd
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		}, func(o *session.Options) {
 			o.Session.Mode = config.SessionModeAsk
 			o.Registry = &session.Registry{}
@@ -461,8 +460,8 @@ func TestSlashCommands(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		toTurn := make(chan string, 1)
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
-			toTurn <- turn.Prompt[0].Text.Text
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			toTurn <- turn.Prompt[0].Text
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		}, func(o *session.Options) {
 			o.Registry = &session.Registry{}
 			// A command the turn handles itself is listed and passed on.
@@ -577,7 +576,7 @@ func TestDeniedPromptAnswersWithATypedStop(t *testing.T) {
 				got, _ := w.Await(`1`)
 				require.NotNil(t, got[`1`].Error)
 				require.Equal(t, acp.NewInvalidRequest(nil).Code, got[`1`].Error.Code)
-				addition, ok, err := harness.FromError(got[`1`].Error)
+				addition, ok, err := harness.FromError(got[`1`].Error.Data)
 				require.NoError(t, err)
 				require.True(t, ok)
 				require.Equal(t, &want, addition.Stop)

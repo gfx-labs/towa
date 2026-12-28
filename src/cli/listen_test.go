@@ -18,11 +18,11 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 const transportTestTimeout = 10 * time.Second
@@ -65,7 +65,7 @@ func transportHost(t *testing.T) *session.Host {
 		Version: "test", Session: loaded.Config.Session,
 		Open: func(context.Context, loop.Turn) (session.Runtime, error) {
 			return session.Runtime{Turn: func(context.Context, loop.Turn) (loop.Result, error) {
-				return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+				return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 			}}, nil
 		},
 		Logger: slog.New(slog.DiscardHandler),

@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/websearch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // SearchSummary is a web search tool's line in the prompt's list of tools,
@@ -39,7 +38,7 @@ func WebSearch(cfg config.WebSearch, client *http.Client) (tools.Tool, error) {
 	if client == nil {
 		return tools.Tool{}, errors.New("websearch: no HTTP client")
 	}
-	t := newTool(NameWebSearch, "Search the web. Returns titles, URLs and snippets. Fetch a result's URL to read the page.", acp.ToolKindSearch,
+	t := newTool(NameWebSearch, "Search the web. Returns titles, URLs and snippets. Fetch a result's URL to read the page.", event.ToolKindSearch,
 		[]byte(`{"type":"object","required":["query"],"properties":{"intent":{"type":"string"},"query":{"type":"string","description":"Search query."},"num_results":{"type":"integer","description":"How many results to return. Omit for the configured default."}}}`))
 	t.Summary = SearchSummary
 	t.Guidance = []string{searchGuidance(NameWebSearch)}

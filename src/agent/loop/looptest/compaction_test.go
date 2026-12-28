@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/config"
@@ -23,6 +22,7 @@ import (
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/support/httpclient"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // This reuses the real summary exchange. Recording makes only one new main
@@ -39,8 +39,8 @@ func TestCompactedTurn(t *testing.T) {
 	}
 	old := Replay(t, ReadTurn)
 	id := uuid.NewV7()
-	noUpdate := func(context.Context, acp.SessionUpdate) error { return nil }
-	_, err := old.Loop.Run(t.Context(), old.Turn(acp.SessionId(id.String()), noUpdate))
+	noUpdate := func(context.Context, event.Update) error { return nil }
+	_, err := old.Loop.Run(t.Context(), old.Turn(event.SessionID(id.String()), noUpdate))
 	require.NoError(t, err)
 	before := allEntries(t, old.Store, id)
 	var window int64
@@ -95,19 +95,19 @@ func TestCompactedTurn(t *testing.T) {
 	opts.NewCompactor = func(context.Context, loop.Turn, loop.Resolved) (*compact.Controller, error) { return controller, nil }
 	runner, err := loop.New(opts)
 	require.NoError(t, err)
-	var updates []acp.SessionUpdate
-	turn := f.Turn(acp.SessionId(id.String()), func(_ context.Context, u acp.SessionUpdate) error { updates = append(updates, u); return nil })
-	turn.Sendable = func(acp.SessionUpdate) bool { return true }
+	var updates []event.Update
+	turn := f.Turn(event.SessionID(id.String()), func(_ context.Context, u event.Update) error { updates = append(updates, u); return nil })
+	turn.Sendable = func(event.Update) bool { return true }
 	result, err := runner.Run(t.Context(), turn)
 	require.NoError(t, err)
-	require.Equal(t, acp.StopReasonEndTurn, result.StopReason)
+	require.Equal(t, event.StopReasonEndTurn, result.StopReason)
 	require.NotEmpty(t, result.Final)
 	require.Equal(t, 1, f.Served())
 	after := allEntries(t, old.Store, id)
 	require.Equal(t, before, after[:len(before)])
 	var compactions, toolCalls int
 	var summed transcript.Usage
-	var compactionID acp.CompactionId
+	var compactionID string
 	newUser := after[len(before)]
 	require.NotNil(t, newUser.Item.User)
 	for _, e := range after[len(before):] {
@@ -122,7 +122,7 @@ func TestCompactedTurn(t *testing.T) {
 			compactions++
 			require.NotEmpty(t, e.Item.Compaction.Summary)
 			require.Equal(t, newUser.ID, e.Item.Compaction.FirstKept)
-			compactionID = acp.CompactionId(e.ID.String())
+			compactionID = e.ID.String()
 		}
 	}
 	require.Equal(t, 1, compactions)
@@ -132,8 +132,8 @@ func TestCompactedTurn(t *testing.T) {
 	require.EqualValues(t, summed.OutputTokens, *result.Usage.OutputTokens)
 	var announced bool
 	for _, u := range updates {
-		if u.CompactionUpdate != nil {
-			require.Equal(t, compactionID, u.CompactionUpdate.CompactionId)
+		if u.Compaction != nil {
+			require.Equal(t, compactionID, u.Compaction.ID)
 			announced = true
 		}
 	}

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Change is what a write, an edit or a remove did to one file.
@@ -31,18 +31,18 @@ type Change struct {
 	NewText   string
 }
 
-// Diff returns the change as ACP shows a file modification: the old and the
+// Diff returns the change as a client is shown it: the old and the
 // new text, which the client diffs itself. A file that was new or was not
-// text has no old text. ACP's diff has no way to say a file was removed:
+// text has no old text. A diff has no way to say a file was removed:
 // a removal is the old text against empty new text, which is also what
 // emptying a file looks like, so a caller that shows a removal says so in
 // the call's title or kind as well.
-func (c Change) Diff() acp.ToolCallContent {
-	diff := &acp.ToolCallContentDiff{Path: c.Path, NewText: c.NewText, Type: "diff"}
+func (c Change) Diff() event.Content {
+	diff := &event.Diff{Path: c.Path, NewText: c.NewText}
 	if c.Existed && !c.OldBinary {
 		diff.OldText = &c.OldText
 	}
-	return acp.ToolCallContent{Diff: diff}
+	return event.Content{Diff: diff}
 }
 
 // WriteInput is a file and its whole new content.

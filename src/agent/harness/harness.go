@@ -7,8 +7,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"time"
-
-	acp "github.com/gfx-labs/go-acp"
 )
 
 // Key is the name towa uses in _meta and in error data.
@@ -91,8 +89,8 @@ func FromMeta(meta map[string]any) (Addition, bool, error) {
 
 // FromError reads the addition in the data of an error response. It reports
 // false when there is none.
-func FromError(e *acp.RequestError) (Addition, bool, error) {
-	data, ok := e.Data.(map[string]any)
+func FromError(errorData any) (Addition, bool, error) {
+	data, ok := errorData.(map[string]any)
 	if !ok {
 		return Addition{}, false, nil
 	}

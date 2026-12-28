@@ -5,11 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/prompt/compact"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/provider/router"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // stream sends one model request and collects the response, showing it to
@@ -34,7 +33,7 @@ func (tn *turn) stream(ctx context.Context, system []provider.SystemBlock) (*Res
 			return resp, err
 		}
 	}
-	var updates []acp.SessionUpdate
+	var updates []event.Update
 	for event, err := range tn.model.Provider.Stream(ctx, req) {
 		if err != nil {
 			return resp, err
@@ -91,7 +90,7 @@ func (tn *turn) moved(ctx context.Context, m router.Move) {
 		}
 		return
 	}
-	update := acp.SessionUpdate{Notice: Notice(m)}
+	update := event.Update{Notice: Notice(m)}
 	if tn.t.Sendable != nil && tn.t.Sendable(update) {
 		tn.send(ctx, update)
 	}

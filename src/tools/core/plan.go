@@ -5,19 +5,18 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/todo"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func planTool(spec provider.Tool, deps Deps) tools.Tool {
 	return tools.Tool{
 		Spec: spec, Effect: tools.ReadOnly,
 		Describe: func(jsontext.Value) (tools.Description, error) {
-			return tools.Description{Title: "Update plan", Kind: acp.ToolKindThink}, nil
+			return tools.Description{Title: "Update plan", Kind: event.ToolKindThink}, nil
 		},
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 			var args struct {

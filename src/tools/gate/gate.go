@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // AcceptMember is the member of a tool's argument that asks for a result
@@ -167,7 +167,7 @@ func Apply(ctx context.Context, env tools.Env, cfg config.ToolsGate, res tools.R
 	out := tools.Result{Outcome: res.Outcome, Content: res.Content}
 	if len(out.Content) == 0 {
 		// The client was going to be shown Parts. It still gets the text.
-		out.Content = []acp.ToolCallContent{tools.TextContent(full.String())}
+		out.Content = []event.Content{event.Text(full.String())}
 	}
 	out.Parts = append(out.Parts, transcript.Part{Text: sum.Text()})
 	if sum.Stored != nil {

@@ -19,8 +19,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
@@ -37,6 +35,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/mcp"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestRuntimeOwnsMCPInventoryAndReadAuthority(t *testing.T) {
@@ -54,9 +53,9 @@ func TestRuntimeOwnsMCPInventoryAndReadAuthority(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, factory.Close()) })
 	parentTurn := loop.Turn{
-		SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home,
-		Update:     func(context.Context, acp.SessionUpdate) error { return nil },
-		McpServers: []acp.McpServer{{Http: &acp.McpServerHttpInline{Name: "inventory", Url: server.url}}},
+		SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home,
+		Update:     func(context.Context, event.Update) error { return nil },
+		McpServers: []mcp.Server{{Name: "inventory", Transport: config.MCPTransportStreamableHTTP, URL: server.url}},
 	}
 	parent, err := factory.open(t.Context(), parentTurn)
 	require.NoError(t, err)
@@ -70,7 +69,7 @@ func TestRuntimeOwnsMCPInventoryAndReadAuthority(t *testing.T) {
 	server.add("second")
 	childTurn := parentTurn
 	childTurn.ParentID = parentTurn.SessionID
-	childTurn.SessionID = acp.SessionId(uuid.NewV7().String())
+	childTurn.SessionID = event.SessionID(uuid.NewV7().String())
 	child, err := factory.open(t.Context(), childTurn)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, child.Close(context.Background())) })
@@ -105,8 +104,8 @@ func TestRuntimeOwnsMCPInventoryAndReadAuthority(t *testing.T) {
 	// No model is configured: Run opens the actual child runtime, fails
 	// preparation before a provider request, then closes that runtime.
 	failedTurn := childTurn
-	failedTurn.SessionID = acp.SessionId(uuid.NewV7().String())
-	failedTurn.Prompt = []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: "hi"}}}
+	failedTurn.SessionID = event.SessionID(uuid.NewV7().String())
+	failedTurn.Prompt = []transcript.Part{{Text: "hi"}}
 	_, err = factory.Run(t.Context(), failedTurn)
 	var noModel *models.NoModelError
 	require.ErrorAs(t, err, &noModel)
@@ -167,8 +166,8 @@ func TestPromptToolsSectionFollowsTheToolsOfTheEntry(t *testing.T) {
 
 	section := func(model, effort string) string {
 		turn := loop.Turn{
-			SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model,
-			Update: func(context.Context, acp.SessionUpdate) error { return nil },
+			SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home, Model: model,
+			Update: func(context.Context, event.Update) error { return nil },
 		}
 		loaded, err := factory.current.Load().loadContext(turn)
 		require.NoError(t, err)
@@ -228,15 +227,15 @@ func TestContextFilesAreReadWhenTheSessionOpens(t *testing.T) {
 
 	open := func() *sessionRuntime {
 		runtime, err := factory.open(t.Context(), loop.Turn{
-			SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model,
-			Update: func(context.Context, acp.SessionUpdate) error { return nil },
+			SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home, Model: model,
+			Update: func(context.Context, event.Update) error { return nil },
 		})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, runtime.Close(context.Background())) })
 		return runtime
 	}
 	globalInstructions := func(r *sessionRuntime) string {
-		turn := loop.Turn{SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model}
+		turn := loop.Turn{SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home, Model: model}
 		prepared, err := factory.current.Load().prepare(t.Context(), turnSetup{turn: turn, frozen: r.frozen, reads: r.reads, jobs: r.jobs, loaded: r.loaded, prompts: &r.prompts})
 		require.NoError(t, err)
 		for _, block := range prepared.system {
@@ -351,10 +350,10 @@ func TestAFallbackSendsTheNextEntrysEffort(t *testing.T) {
 		requests = nil
 		mu.Unlock()
 		turn := loop.Turn{
-			SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model,
+			SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home, Model: model,
 			ForkPrompt: forkPrompt,
-			Prompt:     []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: "hello"}}},
-			Update:     func(context.Context, acp.SessionUpdate) error { return nil },
+			Prompt:     []transcript.Part{{Text: "hello"}},
+			Update:     func(context.Context, event.Update) error { return nil },
 		}
 		runtime, err := factory.open(t.Context(), turn)
 		require.NoError(t, err)

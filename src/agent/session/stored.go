@@ -232,7 +232,7 @@ func (a *Agent) replayHistory(ctx context.Context, s *session) error {
 			return fmt.Errorf("session: replaying entry %s of session %s: %w", entry.ID, s.id, err)
 		}
 		for _, update := range updates {
-			if err := a.send(ctx, s, update); err != nil {
+			if err := a.sendEvent(ctx, s, update); err != nil {
 				return err
 			}
 		}

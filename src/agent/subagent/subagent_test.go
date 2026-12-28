@@ -6,7 +6,6 @@ import (
 	"time"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/agent/subagent"
@@ -14,6 +13,7 @@ import (
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/convsearch"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,11 +25,11 @@ func TestChildTurn(t *testing.T) {
 	id := uuid.NewV7()
 	now := time.Now()
 	require.NoError(t, f.Store.Create(ctx, store.Meta{ID: id, Cwd: f.Cwd, Created: now, Updated: now}))
-	parent := f.Turn(acp.SessionId(id.String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	parent := f.Turn(event.SessionID(id.String()), func(context.Context, event.Update) error { return nil })
 	s, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1, MaxConcurrent: 1}})
 	require.NoError(t, err)
 	permits := 0
-	parent.Permit = func(childCtx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+	parent.Permit = func(childCtx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 		permits++
 		_, nestedErr := s.Run(childCtx, subagent.Parent{Turn: parent, Loop: f.Loop}, subagent.Input{Prompt: "nested"})
 		var nested *subagent.Error
@@ -46,8 +46,8 @@ func TestChildTurn(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	require.Equal(t, subagent.KindModelNotAllowed, refused.Kind)
 	require.Zero(t, f.Served())
-	var progress []acp.ToolCallContent
-	result, err := s.Run(ctx, subagent.Parent{Turn: parent, Loop: f.Loop, Progress: func(_ context.Context, content []acp.ToolCallContent) error {
+	var progress []event.Content
+	result, err := s.Run(ctx, subagent.Parent{Turn: parent, Loop: f.Loop, Progress: func(_ context.Context, content []event.Content) error {
 		progress = append(progress, content...)
 		return nil
 	}}, subagent.Input{Prompt: looptest.ReadTurn.Prompt, Description: "Read the launch code"})
@@ -72,7 +72,7 @@ func TestChildLimitIsAnError(t *testing.T) {
 	scenario := looptest.ReadTurn
 	scenario.Requests = 1
 	f := looptest.Replay(t, scenario)
-	parent := f.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	parent := f.Turn(event.SessionID(uuid.NewV7().String()), func(context.Context, event.Update) error { return nil })
 	parent.Limits = &config.Limits{MaxToolCalls: 1, MaxOutputTokens: 1}
 	s, err := subagent.New(subagent.Options{Config: config.Subagents{MaxDepth: 1}})
 	require.NoError(t, err)

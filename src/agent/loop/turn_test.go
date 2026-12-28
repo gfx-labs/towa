@@ -18,8 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/agent/loop"
@@ -31,22 +29,23 @@ import (
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // client collects updates after the trip through JSON, as an ACP client
 // sees them. It can end the turn when an update arrives.
 type client struct {
 	mu      sync.Mutex
-	updates []acp.SessionUpdate
-	when    func(acp.SessionUpdate)
+	updates []event.Update
+	when    func(event.Update)
 }
 
-func (c *client) update(_ context.Context, update acp.SessionUpdate) error {
+func (c *client) update(_ context.Context, update event.Update) error {
 	raw, err := json.Marshal(update)
 	if err != nil {
 		return err
 	}
-	var back acp.SessionUpdate
+	var back event.Update
 	if err := json.Unmarshal(raw, &back); err != nil {
 		return err
 	}
@@ -59,7 +58,7 @@ func (c *client) update(_ context.Context, update acp.SessionUpdate) error {
 	return nil
 }
 
-func entries(t *testing.T, st store.Store, id acp.SessionId) (store.Meta, []transcript.Entry) {
+func entries(t *testing.T, st store.Store, id event.SessionID) (store.Meta, []transcript.Entry) {
 	t.Helper()
 	uid, err := uuid.Parse(string(id))
 	require.NoError(t, err)
@@ -88,7 +87,7 @@ func TestPromptDenyNeverResolvesOrStoresTheTurn(t *testing.T) {
 	require.NoError(t, err)
 	id := uuid.NewV7()
 	var c client
-	_, err = l.Run(t.Context(), loop.Turn{SessionID: acp.SessionId(id.String()), Cwd: t.TempDir(), Update: c.update, Prompt: []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: "hello"}}}})
+	_, err = l.Run(t.Context(), loop.Turn{SessionID: event.SessionID(id.String()), Cwd: t.TempDir(), Update: c.update, Prompt: []transcript.Part{{Text: "hello"}}})
 	var stopped *loop.StopError
 	require.ErrorAs(t, err, &stopped)
 	assert.Equal(t, harness.StopDenied, stopped.Stop.Kind)
@@ -106,9 +105,9 @@ func TestAStopHookCannotKeepATurnGoingForever(t *testing.T) {
 	l, err := loop.New(opts)
 	require.NoError(t, err)
 	var c client
-	result, err := l.Run(t.Context(), f.Turn(acp.SessionId(uuid.NewV7().String()), c.update))
+	result, err := l.Run(t.Context(), f.Turn(event.SessionID(uuid.NewV7().String()), c.update))
 	require.NoError(t, err)
-	assert.Equal(t, acp.StopReasonMaxTurnRequests, result.StopReason)
+	assert.Equal(t, event.StopReasonMaxTurnRequests, result.StopReason)
 	require.NotNil(t, result.Stop)
 	assert.Equal(t, config.KeyMaxStopDenials, result.Stop.Limit)
 	assert.Contains(t, result.Final, "7421")
@@ -120,13 +119,13 @@ func TestATurnTokenLimitStopsBeforeTheNextRequest(t *testing.T) {
 	scenario.Requests = 1
 	f := looptest.Replay(t, scenario)
 	var c client
-	turn := f.Turn(acp.SessionId(uuid.NewV7().String()), c.update)
+	turn := f.Turn(event.SessionID(uuid.NewV7().String()), c.update)
 	limits := f.Config.Limits
 	limits.MaxInputTokens = 1
 	turn.Limits = &limits
 	turn.Model = "chosen"
-	turn.Sendable = func(acp.SessionUpdate) bool { return false }
-	turn.Permit = func(context.Context, string, tools.Effect, acp.ToolCallUpdate) (bool, error) { return true, nil }
+	turn.Sendable = func(event.Update) bool { return false }
+	turn.Permit = func(context.Context, string, tools.Effect, event.ToolUpdate) (bool, error) { return true, nil }
 	var observed loop.Invocation
 	opts := f.Options
 	resolve := opts.Resolve
@@ -159,7 +158,7 @@ func TestATurnTokenLimitStopsBeforeTheNextRequest(t *testing.T) {
 	require.NoError(t, err)
 	result, err := l.Run(t.Context(), turn)
 	require.NoError(t, err)
-	assert.Equal(t, acp.StopReasonMaxTurnRequests, result.StopReason)
+	assert.Equal(t, event.StopReasonMaxTurnRequests, result.StopReason)
 	require.NotNil(t, result.Stop)
 	assert.Equal(t, harness.StopLimit, result.Stop.Kind)
 	assert.Equal(t, config.KeyMaxInputTokens, result.Stop.Limit)
@@ -168,7 +167,7 @@ func TestATurnTokenLimitStopsBeforeTheNextRequest(t *testing.T) {
 	assert.Equal(t, "chosen", observed.Turn.Model)
 	require.NotNil(t, observed.Turn.Permit)
 	require.NotNil(t, observed.Turn.Sendable)
-	assert.False(t, observed.Turn.Sendable(acp.SessionUpdate{}))
+	assert.False(t, observed.Turn.Sendable(event.Update{}))
 	require.NotNil(t, result.Usage)
 	assert.Positive(t, *result.Usage.InputTokens)
 	assert.Equal(t, 1, f.Served())
@@ -181,11 +180,11 @@ func TestATurnTokenLimitStopsBeforeTheNextRequest(t *testing.T) {
 func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	f := looptest.Replay(t, looptest.ReadTurn)
 	var c client
-	id := acp.SessionId(uuid.NewV7().String())
-	parent := acp.SessionId(uuid.NewV7().String())
+	id := event.SessionID(uuid.NewV7().String())
+	parent := event.SessionID(uuid.NewV7().String())
 	turn := f.Turn(id, c.update)
 	turn.ParentID = parent
-	turn.Sendable = func(u acp.SessionUpdate) bool { return u.TokenUsage != nil }
+	turn.Sendable = func(u event.Update) bool { return u.Tokens != nil }
 
 	// The loop resolves once, with the session's name as it is, not a
 	// provider's own model name. The resolver owns the default.
@@ -202,7 +201,7 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{""}, names)
 	assert.Equal(t, 2, f.Served())
-	assert.Equal(t, acp.StopReasonEndTurn, result.StopReason)
+	assert.Equal(t, event.StopReasonEndTurn, result.StopReason)
 	assert.Nil(t, result.Stop)
 	require.NotNil(t, result.Usage)
 	assert.Contains(t, result.Final, "7421")
@@ -258,27 +257,27 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	assert.Positive(t, *result.Usage.OutputTokens)
 
 	var shown strings.Builder
-	var callUpdate *acp.SessionUpdateToolCall
-	var described, lastTool *acp.SessionToolCallUpdate
-	var usages []acp.SessionUsageUpdate
-	var tokens []acp.SessionUpdateTokenUsage
+	var callUpdate *event.ToolCall
+	var described, lastTool *event.ToolUpdate
+	var usages []event.Context
+	var tokens []event.Tokens
 	for _, u := range c.updates {
 		switch {
-		case u.AgentMessageChunk != nil:
-			shown.WriteString(u.AgentMessageChunk.Content.Text.Text)
+		case u.Agent != nil:
+			shown.WriteString(u.Agent.Text)
 		case u.ToolCall != nil:
 			require.Nil(t, callUpdate, "the call is announced once")
 			callUpdate = u.ToolCall
-		case u.ToolCallUpdate != nil:
+		case u.ToolUpdate != nil:
 			require.NotNil(t, callUpdate, "the announcement comes first")
-			if u.ToolCallUpdate.Title != nil {
-				described = u.ToolCallUpdate
+			if u.ToolUpdate.Title != nil {
+				described = u.ToolUpdate
 			}
-			lastTool = u.ToolCallUpdate
-		case u.UsageUpdate != nil:
-			usages = append(usages, *u.UsageUpdate)
-		case u.TokenUsage != nil:
-			tokens = append(tokens, *u.TokenUsage)
+			lastTool = u.ToolUpdate
+		case u.Context != nil:
+			usages = append(usages, *u.Context)
+		case u.Tokens != nil:
+			tokens = append(tokens, *u.Tokens)
 		default:
 			t.Fatalf("unexpected update: %+v", u)
 		}
@@ -287,19 +286,19 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	// The call is announced under its tool's name while the model writes
 	// it, and described once its argument is whole.
 	require.NotNil(t, callUpdate)
-	assert.Equal(t, acp.ToolCallId(call.ID), callUpdate.ToolCallId)
+	assert.Equal(t, call.ID, callUpdate.ID)
 	assert.Equal(t, looptest.ReadToolName, callUpdate.Title)
-	assert.Equal(t, acp.ToolCallStatusPending, callUpdate.Status)
-	assert.Nil(t, callUpdate.RawInput)
+	assert.Equal(t, event.ToolPending, callUpdate.Status)
+	assert.Nil(t, callUpdate.Input)
 	require.NotNil(t, described)
 	assert.Equal(t, "Read notes.txt", *described.Title)
-	assert.Equal(t, acp.ToolKindRead, *described.Kind)
-	assert.Equal(t, []acp.ToolCallLocation{{Path: "notes.txt"}}, described.Locations)
-	assert.Equal(t, map[string]any{"path": "notes.txt"}, described.RawInput)
+	assert.Equal(t, event.ToolKindRead, *described.Kind)
+	assert.Equal(t, []string{"notes.txt"}, described.Locations)
+	assert.Equal(t, map[string]any{"path": "notes.txt"}, described.Input)
 	require.NotNil(t, lastTool)
-	assert.Equal(t, acp.ToolCallStatusCompleted, *lastTool.Status)
+	assert.Equal(t, event.ToolCompleted, *lastTool.Status)
 	require.Len(t, lastTool.Content, 1)
-	assert.Equal(t, answer.Parts[0].Text, lastTool.Content[0].Content.Content.Text.Text)
+	assert.Equal(t, answer.Parts[0].Text, lastTool.Content[0].Part.Text)
 	require.Len(t, usages, 2)
 	for _, u := range usages {
 		assert.EqualValues(t, looptest.ContextSize, u.Size)
@@ -311,7 +310,7 @@ func TestARecordedTurnThroughTheClientRouterLoopAndStore(t *testing.T) {
 	var input, total int
 	for _, u := range tokens {
 		require.NotNil(t, u.Model)
-		assert.Equal(t, looptest.Model, *u.Model)
+		assert.Equal(t, looptest.Model, u.Model)
 		require.NotNil(t, u.Usage.InputTokens)
 		require.NotNil(t, u.Usage.OutputTokens)
 		assert.Equal(t, *u.Usage.InputTokens+*u.Usage.OutputTokens, u.Usage.TotalTokens)
@@ -326,18 +325,18 @@ func TestACancelMidStreamStoresAnInterruptionAndNotTheUnfinishedText(t *testing.
 	// Cancel when the second request starts showing text, after the tool
 	// call and its result have been stored.
 	f := looptest.Replay(t, looptest.ReadTurn)
-	id := acp.SessionId(uuid.NewV7().String())
+	id := event.SessionID(uuid.NewV7().String())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var c client
-	c.when = func(u acp.SessionUpdate) {
-		if u.AgentMessageChunk != nil {
+	c.when = func(u event.Update) {
+		if u.Agent != nil {
 			cancel()
 		}
 	}
 	result, err := f.Loop.Run(ctx, f.Turn(id, c.update))
 	require.NoError(t, err)
-	assert.Equal(t, acp.StopReasonCancelled, result.StopReason)
+	assert.Equal(t, event.StopReasonCancelled, result.StopReason)
 	assert.Empty(t, result.Final, "no text item finished")
 	_, got := entries(t, f.Store, id)
 	require.NotEmpty(t, got)
@@ -366,19 +365,19 @@ func TestACancelBeforeDispatchLeavesEveryCallAnswered(t *testing.T) {
 	scenario := looptest.ReadTurn
 	scenario.Requests = 1
 	f := looptest.Replay(t, scenario)
-	id := acp.SessionId(uuid.NewV7().String())
+	id := event.SessionID(uuid.NewV7().String())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var c client
 	// The usage of the first response is sent before its calls are run.
-	c.when = func(u acp.SessionUpdate) {
-		if u.UsageUpdate != nil {
+	c.when = func(u event.Update) {
+		if u.Context != nil {
 			cancel()
 		}
 	}
 	result, err := f.Loop.Run(ctx, f.Turn(id, c.update))
 	require.NoError(t, err)
-	assert.Equal(t, acp.StopReasonCancelled, result.StopReason)
+	assert.Equal(t, event.StopReasonCancelled, result.StopReason)
 
 	_, got := entries(t, f.Store, id)
 	items := make([]transcript.Item, 0, len(got))
@@ -399,7 +398,7 @@ func TestACancelBeforeDispatchLeavesEveryCallAnswered(t *testing.T) {
 func TestAnUnknownModel404IsATypedStop(t *testing.T) {
 	f := looptest.Replay(t, looptest.UnknownModel)
 	var c client
-	id := acp.SessionId(uuid.NewV7().String())
+	id := event.SessionID(uuid.NewV7().String())
 	_, err := f.Loop.Run(t.Context(), f.Turn(id, c.update))
 	var stopped *loop.StopError
 	require.ErrorAs(t, err, &stopped)
@@ -447,12 +446,12 @@ func TestAResponseCutOffMidStreamIsSentAgain(t *testing.T) {
 	l, err := loop.New(opts)
 	require.NoError(t, err)
 	var c client
-	id := acp.SessionId(uuid.NewV7().String())
+	id := event.SessionID(uuid.NewV7().String())
 	turn := f.Turn(id, c.update)
-	turn.Sendable = func(acp.SessionUpdate) bool { return true }
+	turn.Sendable = func(event.Update) bool { return true }
 	result, err := l.Run(t.Context(), turn)
 	require.NoError(t, err)
-	assert.Equal(t, acp.StopReasonEndTurn, result.StopReason)
+	assert.Equal(t, event.StopReasonEndTurn, result.StopReason)
 	assert.Equal(t, "The code is 7421.", result.Final)
 	assert.EqualValues(t, 2, requests.Load())
 
@@ -462,8 +461,8 @@ func TestAResponseCutOffMidStreamIsSentAgain(t *testing.T) {
 		if u.Notice != nil {
 			notices++
 		}
-		if u.ToolCallUpdate != nil && u.ToolCallUpdate.ToolCallId == "call_cut" && u.ToolCallUpdate.Status != nil {
-			cutFailed = *u.ToolCallUpdate.Status == acp.ToolCallStatusFailed
+		if u.ToolUpdate != nil && u.ToolUpdate.ID == "call_cut" && u.ToolUpdate.Status != nil {
+			cutFailed = *u.ToolUpdate.Status == event.ToolFailed
 		}
 	}
 	assert.Equal(t, 1, notices)

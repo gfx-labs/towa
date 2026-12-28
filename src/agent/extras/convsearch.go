@@ -9,13 +9,12 @@ import (
 
 	"github.com/valyala/bytebufferpool"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/convsearch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // ConversationSearch reads full stored history within the configured scope.
@@ -27,7 +26,7 @@ func ConversationSearch(cfg config.ConversationSearch, st store.Store) (tools.To
 		return tools.Tool{}, errors.New("conversation_search: no store")
 	}
 	c := conversationSearch{cfg: cfg, store: st}
-	t := newTool(NameConversationSearch, "Search the stored history of this session, including what compaction has removed from your context. Give query to find a phrase, turns to read a range of entries, or stats for counts. Positions count stored entries from zero, including entries before compaction.", acp.ToolKindSearch, []byte(`{"type":"object","properties":{"intent":{"type":"string"},"query":{"type":"string","description":"Search phrase, ignoring letter case."},"turns":{"type":"object","required":["start","end"],"properties":{"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":1}}},"stats":{"type":"boolean","description":"Return entry and token counts."},"scope":{"type":"string","enum":["self","descendants","store"],"description":"self is this session, descendants adds its subagents, store is every stored session. Configuration sets the widest scope allowed."},"session":{"type":"string","description":"One session UUID within the scope."}}}`))
+	t := newTool(NameConversationSearch, "Search the stored history of this session, including what compaction has removed from your context. Give query to find a phrase, turns to read a range of entries, or stats for counts. Positions count stored entries from zero, including entries before compaction.", event.ToolKindSearch, []byte(`{"type":"object","properties":{"intent":{"type":"string"},"query":{"type":"string","description":"Search phrase, ignoring letter case."},"turns":{"type":"object","required":["start","end"],"properties":{"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":1}}},"stats":{"type":"boolean","description":"Return entry and token counts."},"scope":{"type":"string","enum":["self","descendants","store"],"description":"self is this session, descendants adds its subagents, store is every stored session. Configuration sets the widest scope allowed."},"session":{"type":"string","description":"One session UUID within the scope."}}}`))
 	t.Summary = "Search the stored history of this session"
 	t.Guidance = []string{"After a compaction, look up an exact error message, command or code snippet from earlier with " + NameConversationSearch + " before guessing at it."}
 	t.Run = c.run

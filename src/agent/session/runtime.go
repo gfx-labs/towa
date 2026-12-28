@@ -8,6 +8,7 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // baseTurn snapshots the settings used to build a runtime. Its permission
@@ -15,14 +16,13 @@ import (
 func (a *Agent) baseTurn(s *session) (loop.Turn, error) {
 	gate := a.Gate()
 	base := loop.Turn{
-		SessionID:  s.id,
+		SessionID:  event.SessionID(s.id),
 		Cwd:        s.cwd,
 		Dirs:       slices.Clone(s.dirs),
 		ForkPrompt: s.forkPrompt(),
-		Client:     gate.Client(),
 		Sendable:   gate.Sendable,
-		Update:     func(ctx context.Context, update acp.SessionUpdate) error { return a.send(ctx, s, update) },
-		Permit: func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error) {
+		Update:     func(ctx context.Context, update event.Update) error { return a.sendEvent(ctx, s, update) },
+		Permit: func(ctx context.Context, tool string, effect tools.Effect, call event.ToolUpdate) (bool, error) {
 			arrival, ok := acp.Arrival(ctx)
 			if !ok {
 				return false, errors.New("session: runtime permission request has no prompt arrival")
@@ -30,14 +30,12 @@ func (a *Agent) baseTurn(s *session) (loop.Turn, error) {
 			return a.permit(ctx, s, permitRequest{arrival: arrival, tool: tool, effect: effect, call: call})
 		},
 	}
-	a.elicitation(s, &base)
-	base.MessageMcp = a.client.UnstableMessageMcp
-	if err := wireCopy(s.systemPrompt, &base.SystemPrompt); err != nil {
+	prompt, err := systemPrompt(s.systemPrompt)
+	if err != nil {
 		return loop.Turn{}, err
 	}
-	if err := wireCopy(s.mcpServers, &base.McpServers); err != nil {
-		return loop.Turn{}, err
-	}
+	base.SystemPrompt, base.McpServers = prompt, mcpServers(s.mcpServers)
+	base.Elicitation, base.MessageMCP = a.elicitation(s), a.messageMCP
 	a.applyOptions(s, &base)
 	base.Dirs = slices.Clone(base.Dirs)
 	base.ContextFiles = slices.Clone(base.ContextFiles)

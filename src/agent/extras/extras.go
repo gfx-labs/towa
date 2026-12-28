@@ -7,10 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Names identify extras to the toolset's collision and disable checks.
@@ -26,7 +25,7 @@ const (
 // ErrDisabled means configuration has turned the extra off.
 var ErrDisabled = errors.New("extra is disabled")
 
-func newTool(name, description string, kind acp.ToolKind, schema jsontext.Value) tools.Tool {
+func newTool(name, description string, kind event.ToolKind, schema jsontext.Value) tools.Tool {
 	return tools.Tool{
 		Spec: provider.Tool{Name: name, Description: description, InputSchema: schema}, Effect: tools.ReadOnly,
 		Describe: func(input jsontext.Value) (tools.Description, error) {

@@ -1,12 +1,12 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
 	"slices"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 )
 
@@ -33,7 +33,7 @@ type Server struct {
 	Headers map[string]string
 	// ACPServerID names a server the ACP client provides over the session's
 	// ACP connection, for TransportACP.
-	ACPServerID acp.UnstableMcpServerAcpId
+	ACPServerID string
 	// Direct puts the server's tools in front of the model under their own
 	// names. Otherwise they are reached through the mcp tool.
 	Direct bool
@@ -55,7 +55,7 @@ type Server struct {
 // names. A session's server replaces a configured one with the same name,
 // whole, and keeps its place in the order. lookupEnv reads the variables
 // that headers_env and client_secret_env name: pass os.LookupEnv.
-func Servers(cfg config.MCP, session []acp.McpServer, lookupEnv func(string) (string, bool)) ([]Server, error) {
+func Servers(cfg config.MCP, session []Server, lookupEnv func(string) (string, bool)) ([]Server, error) {
 	servers := make([]Server, 0, len(cfg.Servers)+len(session))
 	index := map[string]int{}
 	for i, c := range cfg.Servers {
@@ -67,9 +67,8 @@ func Servers(cfg config.MCP, session []acp.McpServer, lookupEnv func(string) (st
 		servers = append(servers, s)
 	}
 	fromSession := map[string]bool{}
-	for i, a := range session {
-		s, err := fromACP(a)
-		if err != nil {
+	for i, s := range session {
+		if err := s.check(); err != nil {
 			return nil, fmt.Errorf("mcpServers[%d]: %w", i, err)
 		}
 		if fromSession[s.Name] {
@@ -130,53 +129,30 @@ func fromConfig(c config.MCPServer, lookupEnv func(string) (string, bool)) (Serv
 	return s, nil
 }
 
-func fromACP(a acp.McpServer) (Server, error) {
-	var s Server
-	switch {
-	case a.Stdio != nil:
-		s = Server{Name: a.Stdio.Name, Transport: config.MCPTransportStdio, Command: a.Stdio.Command, Args: slices.Clone(a.Stdio.Args)}
-		for _, e := range a.Stdio.Env {
-			s.Env = append(s.Env, e.Name+"="+e.Value)
-		}
+// check reports a server of a session that nothing can connect to.
+func (s Server) check() error {
+	switch s.Transport {
+	case config.MCPTransportStdio:
 		if s.Command == "" {
-			return Server{}, fmt.Errorf("stdio server %q has no command", s.Name)
+			return fmt.Errorf("stdio server %q has no command", s.Name)
 		}
-	case a.Http != nil:
-		s = Server{Name: a.Http.Name, Transport: config.MCPTransportStreamableHTTP, URL: a.Http.Url}
-		s.Headers = acpHeaders(a.Http.Headers)
-	case a.Sse != nil:
-		s = Server{Name: a.Sse.Name, Transport: config.MCPTransportSSE, URL: a.Sse.Url}
-		s.Headers = acpHeaders(a.Sse.Headers)
-	case a.Acp != nil:
-		s = Server{Name: a.Acp.Name, Transport: TransportACP, ACPServerID: acp.UnstableMcpServerAcpId(a.Acp.ServerId)}
+	case TransportACP:
 		if s.ACPServerID == "" {
-			return Server{}, fmt.Errorf("acp server %q has no serverId", s.Name)
+			return fmt.Errorf("acp server %q has no serverId", s.Name)
 		}
-	default:
-		return Server{}, fmt.Errorf("server has no transport")
-	}
-	if s.Name == "" {
-		return Server{}, fmt.Errorf("server has no name")
-	}
-	if s.Transport != config.MCPTransportStdio && s.Transport != TransportACP {
+	case config.MCPTransportStreamableHTTP, config.MCPTransportSSE:
 		u, err := url.Parse(s.URL)
 		if err != nil {
-			return Server{}, fmt.Errorf("server %q: %w", s.Name, err)
+			return fmt.Errorf("server %q: %w", s.Name, err)
 		}
 		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Server{}, fmt.Errorf("server %q: %q is not an http or https URL", s.Name, s.URL)
+			return fmt.Errorf("server %q: %q is not an http or https URL", s.Name, s.URL)
 		}
+	default:
+		return errors.New("server has no transport")
 	}
-	return s, nil
-}
-
-func acpHeaders(headers []acp.HttpHeader) map[string]string {
-	if len(headers) == 0 {
-		return nil
+	if s.Name == "" {
+		return errors.New("server has no name")
 	}
-	out := make(map[string]string, len(headers))
-	for _, h := range headers {
-		out[h.Name] = h.Value
-	}
-	return out
+	return nil
 }

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Status is how far an item is.
@@ -62,7 +62,7 @@ type Result struct {
 	Explanation string
 	// Entries is the list as a client is shown it. An item in progress
 	// that has an active form is shown with that wording.
-	Entries []acp.PlanEntry
+	Entries []event.PlanEntry
 	// InProgress is how many items are in progress. Neither upstream tool
 	// was found to refuse a list with several (see the package's note), so
 	// this package does not either. An adapter whose upstream does can
@@ -104,7 +104,7 @@ func Check(list List) (Result, error) {
 	r := Result{
 		Items:       make([]Item, len(list.Items)),
 		Explanation: strings.TrimSpace(list.Explanation),
-		Entries:     make([]acp.PlanEntry, len(list.Items)),
+		Entries:     make([]event.PlanEntry, len(list.Items)),
 	}
 	for i, item := range list.Items {
 		item.Content = strings.TrimSpace(item.Content)
@@ -132,10 +132,10 @@ func Check(list List) (Result, error) {
 			shown = item.ActiveForm
 		}
 		r.Items[i] = item
-		r.Entries[i] = acp.PlanEntry{
+		r.Entries[i] = event.PlanEntry{
 			Content:  shown,
-			Status:   acp.PlanEntryStatus(item.Status),
-			Priority: acp.PlanEntryPriority(priority),
+			Status:   string(item.Status),
+			Priority: string(priority),
 		}
 	}
 	return r, nil

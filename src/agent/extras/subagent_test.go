@@ -11,7 +11,6 @@ import (
 	"time"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
@@ -21,6 +20,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,7 +39,7 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 				childScenario.Requests = 1
 			}
 			childFixture := looptest.Replay(t, childScenario)
-			parentID := acp.SessionId(uuid.NewV7().String())
+			parentID := event.SessionID(uuid.NewV7().String())
 			options := parentFixture.Options
 			parentResolve := options.Resolve
 			options.Resolve = func(ctx context.Context, name string) (loop.Resolved, error) {
@@ -73,10 +73,10 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 			input, err := json.Marshal(map[string]string{"prompt": looptest.ReadTurn.Prompt, "description": "Read launch code"})
 			require.NoError(t, err)
 			var output struct {
-				Final     string        `json:"final"`
-				SessionID acp.SessionId `json:"session_id"`
-				Usage     *acp.Usage    `json:"usage"`
-				Charged   bool          `json:"charged"`
+				Final     string          `json:"final"`
+				SessionID event.SessionID `json:"session_id"`
+				Usage     *event.Usage    `json:"usage"`
+				Charged   bool            `json:"charged"`
 				Error     *struct {
 					Kind subagent.Kind `json:"kind"`
 				} `json:"error"`
@@ -84,9 +84,9 @@ func TestSubagentToolChargesSuccessfulAndFailedChildUsage(t *testing.T) {
 			var outcome transcript.Outcome
 			invoked := false
 			childPermissionError := errors.New("child permission transport failed")
-			parentTurn := parentFixture.Turn(parentID, func(context.Context, acp.SessionUpdate) error { return nil })
+			parentTurn := parentFixture.Turn(parentID, func(context.Context, event.Update) error { return nil })
 			parentTurn.Model = "current-selection"
-			parentTurn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+			parentTurn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 				current, ok := loop.Current(ctx)
 				require.True(t, ok)
 				if current.Turn.SessionID != parentID {
@@ -176,10 +176,10 @@ func TestSubagentCallsOfOneResponseRunTogether(t *testing.T) {
 	}), jobs.NewSet())
 	require.NoError(t, err)
 
-	parentID := acp.SessionId(uuid.NewV7().String())
-	turn := parent.Turn(parentID, func(context.Context, acp.SessionUpdate) error { return nil })
+	parentID := event.SessionID(uuid.NewV7().String())
+	turn := parent.Turn(parentID, func(context.Context, event.Update) error { return nil })
 	var done loop.Dispatched
-	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 		if current, _ := loop.Current(ctx); current.Turn.SessionID != parentID {
 			return true, nil
 		}
@@ -188,7 +188,7 @@ func TestSubagentCallsOfOneResponseRunTogether(t *testing.T) {
 		require.NoError(t, err)
 		done = loop.Dispatcher{
 			Tools: tools.Set{Tools: []tools.Tool{tool}}, Env: tools.Env{SessionID: parentID, Cwd: parent.Cwd},
-			Update: func(acp.SessionToolCallUpdate) {}, Logger: slog.New(slog.DiscardHandler),
+			Update: func(event.ToolUpdate) {}, Logger: slog.New(slog.DiscardHandler),
 		}.Run(ctx, []transcript.ToolCall{
 			{ID: "one", Name: extras.NameSubagent, Input: input}, {ID: "two", Name: extras.NameSubagent, Input: input},
 		})
@@ -225,13 +225,13 @@ func TestABackgroundSubagentAndItsParentExchangeMessages(t *testing.T) {
 			replies <- reply
 		}
 		<-end
-		return loop.Result{StopReason: acp.StopReasonEndTurn, Final: "done"}, nil
+		return loop.Result{StopReason: event.StopReasonEndTurn, Final: "done"}, nil
 	}), jobSet)
 	require.NoError(t, err)
 
 	asked := false
-	turn := parent.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
-	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+	turn := parent.Turn(event.SessionID(uuid.NewV7().String()), func(context.Context, event.Update) error { return nil })
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 		asked = true
 		current, _ := loop.Current(ctx)
 		started, err := tool.Run(ctx, tools.Call{
@@ -287,11 +287,11 @@ func TestAForegroundSubagentCannotWaitForAReply(t *testing.T) {
 		result, err := message.Run(ctx, tools.Call{Input: jsontext.Value(`{"to":"parent","message":"which port?","wait_for_reply":true}`)})
 		require.NoError(t, err)
 		require.Equal(t, transcript.OutcomeFailed, result.Outcome)
-		return loop.Result{StopReason: acp.StopReasonEndTurn, Final: "done"}, nil
+		return loop.Result{StopReason: event.StopReasonEndTurn, Final: "done"}, nil
 	}), jobSet)
 	require.NoError(t, err)
-	turn := parent.Turn(acp.SessionId(uuid.NewV7().String()), func(context.Context, acp.SessionUpdate) error { return nil })
-	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ acp.ToolCallUpdate) (bool, error) {
+	turn := parent.Turn(event.SessionID(uuid.NewV7().String()), func(context.Context, event.Update) error { return nil })
+	turn.Permit = func(ctx context.Context, _ string, _ tools.Effect, _ event.ToolUpdate) (bool, error) {
 		current, _ := loop.Current(ctx)
 		result, err := tool.Run(ctx, tools.Call{Input: jsontext.Value(`{"prompt":"work"}`), Env: tools.Env{SessionID: current.Turn.SessionID}})
 		require.NoError(t, err)

@@ -8,12 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/webfetch"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // WebFetch fetches text or converts HTML to Markdown using the supplied client.
@@ -26,7 +25,7 @@ func WebFetch(cfg config.WebFetch, client *http.Client) (tools.Tool, error) {
 	if client == nil {
 		return tools.Tool{}, errors.New("webfetch: no HTTP client")
 	}
-	t := newTool(NameWebFetch, "Fetch an http or https URL and return its content. An HTML page comes back as Markdown, and a text, JSON or XML body as it was served. Long content is cut, with a note saying how much was left out. Other content types fail.", acp.ToolKindFetch, []byte(`{"type":"object","required":["url"],"properties":{"intent":{"type":"string"},"url":{"type":"string","description":"The address, starting with http:// or https://."}}}`))
+	t := newTool(NameWebFetch, "Fetch an http or https URL and return its content. An HTML page comes back as Markdown, and a text, JSON or XML body as it was served. Long content is cut, with a note saying how much was left out. Other content types fail.", event.ToolKindFetch, []byte(`{"type":"object","required":["url"],"properties":{"intent":{"type":"string"},"url":{"type":"string","description":"The address, starting with http:// or https://."}}}`))
 	t.Summary = "Fetch a URL and return its content"
 	t.Run = webFetchTool{cfg: cfg, client: client}.run
 	return t, nil

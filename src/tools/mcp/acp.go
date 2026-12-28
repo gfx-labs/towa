@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -19,7 +18,17 @@ import (
 // ACPMessenger carries MCP messages to a server the ACP client provides,
 // over the session's ACP connection (the client's mcp/message method). It is
 // nil when the client named no such server.
-type ACPMessenger func(ctx context.Context, params acp.UnstableMessageMcpRequest) (acp.UnstableMessageMcpResponse, error)
+type ACPMessenger func(ctx context.Context, call ACPCall) (result any, err error)
+
+// ACPCall is one MCP request to a server the ACP client provides. An answer
+// that is an MCP error comes back as a *jsonrpc.Error.
+type ACPCall struct {
+	ServerID string
+	// RequestID is unique among the calls to the server on a connection.
+	RequestID string
+	Method    string
+	Params    map[string]any
+}
 
 // acpProtocolVersion is the one MCP revision the ACP transport carries. The
 // binding has no initialize handshake: every request names this version in
@@ -35,7 +44,7 @@ const acpProtocolVersion = "2026-07-28"
 // request whose context ends is cancelled on the ACP connection, which
 // sends $/cancel_request for the outer call.
 type acpTransport struct {
-	serverID acp.UnstableMcpServerAcpId
+	serverID string
 	send     ACPMessenger
 }
 
@@ -52,7 +61,7 @@ func (t *acpTransport) Connect(context.Context) (sdk.Connection, error) {
 }
 
 type acpConnection struct {
-	serverID acp.UnstableMcpServerAcpId
+	serverID string
 	send     ACPMessenger
 	// ctx ends when the connection closes, which cancels every call.
 	ctx      context.Context
@@ -120,25 +129,13 @@ func (c *acpConnection) Write(_ context.Context, msg jsonrpc.Message) error {
 			cancel()
 		}()
 		response := &jsonrpc.Response{ID: request.ID}
-		answer, err := c.send(callCtx, acp.UnstableMessageMcpRequest{
-			ServerId: c.serverID, RequestId: acp.UnstableMcpRequestId(inner), Method: request.Method, Params: params,
-		})
-		switch {
-		case err != nil:
+		result, err := c.send(callCtx, ACPCall{ServerID: c.serverID, RequestID: inner, Method: request.Method, Params: params})
+		if answered, ok := errors.AsType[*jsonrpc.Error](err); ok {
+			response.Error = answered
+		} else if err != nil {
 			response.Error = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp/message: " + err.Error()}
-		case answer.Result != nil:
-			response.Result, err = json.Marshal(answer.Result.Result)
-			if err != nil {
-				response.Error = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp/message: result: " + err.Error()}
-			}
-		case answer.Error != nil:
-			wire := &jsonrpc.Error{Code: int64(answer.Error.Error.Code), Message: answer.Error.Error.Message}
-			if answer.Error.Error.Data != nil {
-				wire.Data, _ = json.Marshal(answer.Error.Error.Data)
-			}
-			response.Error = wire
-		default:
-			response.Error = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp/message: the answer has neither a result nor an error"}
+		} else if response.Result, err = json.Marshal(result); err != nil {
+			response.Error = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp/message: result: " + err.Error()}
 		}
 		select {
 		case c.incoming <- response:

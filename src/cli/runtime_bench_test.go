@@ -12,11 +12,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/support/telemetry"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // BenchmarkOpenSessions reports the heap one open, idle session holds:
@@ -59,8 +59,8 @@ func BenchmarkOpenSessions(b *testing.B) {
 		open := make([]*sessionRuntime, sessions)
 		for i := range open {
 			open[i], err = factory.open(b.Context(), loop.Turn{
-				SessionID: acp.SessionId(uuid.NewV7().String()), Cwd: home, Model: model,
-				Update: func(context.Context, acp.SessionUpdate) error { return nil },
+				SessionID: event.SessionID(uuid.NewV7().String()), Cwd: home, Model: model,
+				Update: func(context.Context, event.Update) error { return nil },
 			})
 			require.NoError(b, err)
 		}

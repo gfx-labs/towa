@@ -11,16 +11,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/support/ostest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/core"
 	"github.com/gfx-labs/towa/src/tools/jobs"
+	"github.com/gfx-labs/towa/src/tools/todo"
 	"github.com/gfx-labs/towa/src/tools/toolset"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // assemble builds the core tools as a session does, with the gate's member
@@ -56,8 +56,8 @@ func TestFileToolsShareOneSessionsReadState(t *testing.T) {
 	cfg.Todo.Enabled = true
 	env := tools.Env{Cwd: ostest.TempDir(t)}
 	var tracker core.ReadTracker
-	var shown []acp.PlanEntry
-	set := assemble(t, env, cfg, core.Deps{Reads: &tracker, Jobs: jobs.NewSet(), ShowPlan: func(_ context.Context, _ tools.Env, entries []acp.PlanEntry) error {
+	var shown []event.PlanEntry
+	set := assemble(t, env, cfg, core.Deps{Reads: &tracker, Jobs: jobs.NewSet(), ShowPlan: func(_ context.Context, _ tools.Env, entries []event.PlanEntry) error {
 		shown = entries
 		return nil
 	}})
@@ -154,7 +154,7 @@ func TestFileToolsShareOneSessionsReadState(t *testing.T) {
 	require.Equal(t, transcript.OutcomeCompleted, result.Outcome)
 	require.Len(t, shown, 1)
 	require.Equal(t, "Checking files", shown[0].Content)
-	require.Equal(t, acp.PlanEntryStatusInProgress, shown[0].Status)
+	require.Equal(t, string(todo.InProgress), shown[0].Status)
 
 	imagePath := filepath.Join(env.Cwd, "picture.png")
 	imageData := fixture(t, "blue-purple-pink-large.png")

@@ -13,11 +13,10 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/valyala/bytebufferpool"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // MetaToolName is the name of the tool that reaches every server that is
@@ -106,7 +105,7 @@ func (m *Manager) directTool(s Server, t *sdk.Tool) (tools.Tool, error) {
 		Spec:   provider.Tool{Name: t.Name, Description: t.Description, InputSchema: schema},
 		Effect: effectOf(s, t),
 		Describe: func(jsontext.Value) (tools.Description, error) {
-			return tools.Description{Title: s.Name + ": " + title, Kind: acp.ToolKindOther}, nil
+			return tools.Description{Title: s.Name + ": " + title, Kind: event.ToolKindOther}, nil
 		},
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {
 			return m.run(ctx, s.Name, t.Name, call.Input), nil
@@ -256,11 +255,11 @@ func (m *Manager) metaTool(servers []Server) tools.Tool {
 			}
 			switch in.Action {
 			case actionCall:
-				return tools.Description{Title: in.Server + ": " + in.Tool, Kind: acp.ToolKindOther}, nil
+				return tools.Description{Title: in.Server + ": " + in.Tool, Kind: event.ToolKindOther}, nil
 			case actionSearch:
-				return tools.Description{Title: "Search MCP tools: " + in.Query, Kind: acp.ToolKindSearch}, nil
+				return tools.Description{Title: "Search MCP tools: " + in.Query, Kind: event.ToolKindSearch}, nil
 			default:
-				return tools.Description{Title: "List MCP servers", Kind: acp.ToolKindSearch}, nil
+				return tools.Description{Title: "List MCP servers", Kind: event.ToolKindSearch}, nil
 			}
 		},
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {

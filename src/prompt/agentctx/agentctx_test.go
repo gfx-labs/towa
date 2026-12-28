@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/provider"
@@ -312,14 +311,6 @@ func TestABrokenSkillIsAnError(t *testing.T) {
 	})
 }
 
-func textPrompt(mode acp.SystemPromptMode, texts ...string) *acp.SystemPrompt {
-	sp := &acp.SystemPrompt{Mode: mode}
-	for _, text := range texts {
-		sp.Content = append(sp.Content, acp.ContentBlock{Text: &acp.ContentBlockText{Text: text}})
-	}
-	return sp
-}
-
 // loadedPrompt loads a real tree with a context file, a skill and two
 // configured sections, one inline and one from a file.
 func loadedPrompt(t *testing.T) (tree, agentctx.Prompt) {
@@ -390,7 +381,7 @@ func TestClientSystemPromptAppendAndOverride(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("append adds a last section", func(t *testing.T) {
-		prompt.Client = textPrompt(acp.SystemPromptModeAppend, "Be brief.", "Answer in French.")
+		prompt.Client = &agentctx.SystemPrompt{Text: "Be brief.\n\nAnswer in French."}
 		blocks, err := agentctx.Build(prompt)
 		require.NoError(t, err)
 		require.Equal(t, base, blocks[:len(base)])
@@ -398,36 +389,12 @@ func TestClientSystemPromptAppendAndOverride(t *testing.T) {
 	})
 
 	t.Run("override replaces the instruction sections only", func(t *testing.T) {
-		prompt.Client = textPrompt(acp.SystemPromptModeOverride, "You are a reviewer.")
+		prompt.Client = &agentctx.SystemPrompt{Override: true, Text: "You are a reviewer."}
 		blocks, err := agentctx.Build(prompt)
 		require.NoError(t, err)
 		require.Equal(t, provider.SystemBlock{Name: agentctx.SectionClient, Text: "You are a reviewer."}, blocks[0])
 		// Everything that is not a default instruction is unchanged.
 		require.Equal(t, base[3:], blocks[1:])
-	})
-
-	t.Run("a mode that is not supported is an error", func(t *testing.T) {
-		for _, mode := range []acp.SystemPromptMode{"", "_custom", "prepend"} {
-			prompt.Client = textPrompt(mode, "x")
-			_, err := agentctx.Build(prompt)
-			var unsupported *agentctx.UnsupportedModeError
-			require.ErrorAs(t, err, &unsupported, string(mode))
-			require.Equal(t, mode, unsupported.Mode)
-		}
-	})
-
-	t.Run("content that is not text is an error", func(t *testing.T) {
-		prompt.Client = textPrompt(acp.SystemPromptModeAppend, "x")
-		prompt.Client.Content = append(prompt.Client.Content, acp.ContentBlock{Image: &acp.ContentBlockImage{}})
-		_, err := agentctx.Build(prompt)
-		var content *agentctx.ContentError
-		require.ErrorAs(t, err, &content)
-		require.Equal(t, agentctx.ContentError{Index: 1, Kind: "image"}, *content)
-
-		prompt.Client = textPrompt(acp.SystemPromptModeOverride)
-		_, err = agentctx.Build(prompt)
-		require.ErrorAs(t, err, &content)
-		require.Equal(t, -1, content.Index)
 	})
 }
 

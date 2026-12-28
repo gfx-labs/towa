@@ -20,12 +20,11 @@ import (
 	"strings"
 	"sync"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Deps holds session-owned state and client operations. Reads must be kept
@@ -37,7 +36,7 @@ type Deps struct {
 	Jobs *jobs.Set
 	// ShowPlan sends the checked list to the client. Nil omits todo, as
 	// does tools.todo.enabled when it is off.
-	ShowPlan func(context.Context, tools.Env, []acp.PlanEntry) error
+	ShowPlan func(context.Context, tools.Env, []event.PlanEntry) error
 }
 
 //go:embed specs/*.json

@@ -6,12 +6,12 @@ import (
 	"time"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,7 +31,7 @@ func BenchmarkConversationSearch(b *testing.B) {
 	require.NoError(b, st.Append(b.Context(), id, entries))
 	tool, err := extras.ConversationSearch(searchConfig(), st)
 	require.NoError(b, err)
-	call := tools.Call{Input: []byte(`{"query":"needle"}`), Env: tools.Env{SessionID: acp.SessionId(id.String())}}
+	call := tools.Call{Input: []byte(`{"query":"needle"}`), Env: tools.Env{SessionID: event.SessionID(id.String())}}
 	res, err := tool.Run(b.Context(), call)
 	require.NoError(b, err)
 	require.Equal(b, transcript.OutcomeCompleted, res.Outcome)

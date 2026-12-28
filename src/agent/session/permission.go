@@ -8,6 +8,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Permission option ids offered to the client.
@@ -23,7 +24,7 @@ type permitRequest struct {
 	arrival uint64
 	tool    string
 	effect  tools.Effect
-	call    acp.ToolCallUpdate
+	call    event.ToolUpdate
 }
 
 // permit decides whether one tool call of a prompt may run. See
@@ -45,7 +46,7 @@ func (a *Agent) permit(ctx context.Context, s *session, r permitRequest) (bool, 
 	// and this returns ctx's error.
 	resp, err := a.client.RequestPermission(ctx, acp.RequestPermissionRequest{
 		SessionId: s.id,
-		ToolCall:  r.call,
+		ToolCall:  wireToolUpdate(r.call),
 		Options: []acp.PermissionOption{
 			{OptionId: allowOnce, Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
 			{OptionId: allowAlways, Name: "Always allow " + r.tool, Kind: acp.PermissionOptionKindAllowAlways},

@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/auth"
@@ -26,6 +25,7 @@ import (
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/support/httpclient"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // These exchanges are Ollama's emulation, not Anthropic or OpenAI proof.
@@ -43,7 +43,7 @@ func recordedHistory(t *testing.T) (*looptest.Fixture, uuid.UUID, []transcript.E
 	t.Helper()
 	fixture := looptest.Replay(t, looptest.ReadTurn)
 	id := uuid.NewV7()
-	turn := fixture.Turn(acp.SessionId(id.String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn := fixture.Turn(event.SessionID(id.String()), func(context.Context, event.Update) error { return nil })
 	_, err := fixture.Loop.Run(t.Context(), turn)
 	require.NoError(t, err)
 	require.Equal(t, looptest.ReadTurn.Requests, fixture.Served())

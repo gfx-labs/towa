@@ -16,7 +16,7 @@ type invocationKey struct{}
 
 // Current returns the invocation that dispatched this tool call. It is also
 // available inside a batch. The returned slices and limits may be changed by
-// the caller. Nested ACP values remain immutable session data.
+// the caller. Nested values remain immutable session data.
 func Current(ctx context.Context) (Invocation, bool) {
 	current, ok := ctx.Value(invocationKey{}).(Invocation)
 	if !ok {

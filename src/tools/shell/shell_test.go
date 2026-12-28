@@ -10,11 +10,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/shell"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func toolsConfig(t *testing.T) config.Tools {
@@ -30,11 +30,11 @@ type stream struct {
 	text strings.Builder
 }
 
-func (s *stream) progress(_ context.Context, content []acp.ToolCallContent) error {
+func (s *stream) progress(_ context.Context, content []event.Content) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range content {
-		s.text.WriteString(c.Content.Content.Text.Text)
+		s.text.WriteString(c.Part.Text)
 	}
 	return nil
 }

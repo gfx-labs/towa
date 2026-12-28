@@ -3,10 +3,10 @@ package loop
 import (
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Spent is what a turn has used so far.
@@ -70,7 +70,7 @@ func ToolCallsLeft(l config.Limits, s Spent) (left int64, limited bool) {
 // LimitResult is how a turn that reached the limit named by key ends.
 func LimitResult(key string, s Spent) Result {
 	return Result{
-		StopReason: acp.StopReasonMaxTurnRequests,
+		StopReason: event.StopReasonMaxTurnRequests,
 		Usage:      s.Usage(),
 		Stop:       &harness.Stop{Kind: harness.StopLimit, Limit: key},
 	}
@@ -78,11 +78,11 @@ func LimitResult(key string, s Spent) Result {
 
 // Usage returns the turn's totals, or nil when no request reported usage.
 // InputTokens excludes the cache counts, as in Spent.
-func (s Spent) Usage() *acp.Usage {
+func (s Spent) Usage() *event.Usage {
 	if s.Requests == 0 {
 		return nil
 	}
-	u := &acp.Usage{
+	u := &event.Usage{
 		InputTokens:  new(int(s.InputTokens)),
 		OutputTokens: new(int(s.OutputTokens)),
 		TotalTokens:  int(s.Sent() + s.OutputTokens),

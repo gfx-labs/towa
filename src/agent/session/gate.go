@@ -1,6 +1,9 @@
 package session
 
-import acp "github.com/gfx-labs/go-acp"
+import (
+	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/transcript/event"
+)
 
 // Gate holds what the client of one connection advertised in initialize and
 // decides which session updates it is sent.
@@ -17,12 +20,15 @@ type Gate struct {
 // NewGate returns the gate for a client that advertised c.
 func NewGate(c acp.ClientCapabilities) Gate { return Gate{client: c} }
 
-// Client returns what the client advertised.
-func (g Gate) Client() acp.ClientCapabilities { return g.client }
+// Sendable reports whether the client is sent an update of a turn.
+func (g Gate) Sendable(update event.Update) bool {
+	wire, ok := wireUpdate(update)
+	return ok && g.sendable(wire)
+}
 
-// Sendable reports whether the client advertised the type of update. Types
+// sendable reports whether the client advertised the type of update. Types
 // behind no capability are always sendable.
-func (g Gate) Sendable(update acp.SessionUpdate) bool {
+func (g Gate) sendable(update acp.SessionUpdate) bool {
 	session := g.client.Session
 	switch {
 	case update.Notice != nil:

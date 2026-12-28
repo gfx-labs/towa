@@ -7,14 +7,13 @@ import (
 	"errors"
 	"fmt"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/agent/subagent"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // NameSubagent is the child-turn tool's name.
@@ -33,7 +32,7 @@ func Subagent(spawner *subagent.Spawner, runner subagent.Runner, jobSet *jobs.Se
 	if jobSet == nil {
 		return tools.Tool{}, errors.New("subagent: no job set")
 	}
-	t := newTool(NameSubagent, "Run a child agent and wait for it to finish. The child starts with none of this conversation, so the prompt must hold everything it needs: the task, the paths and what to report back. It has this session's tools and working directory. Several calls in one response run at the same time, so give them work that does not touch the same files. Returns JSON with the child's last message in final, or an error. With run_in_background set, the call returns at once with the child's id, and you are given the same JSON when the child ends. The user can send you messages while a background child runs, and it goes on.", acp.ToolKindOther, []byte(`{"type":"object","required":["prompt"],"properties":{"intent":{"type":"string"},"prompt":{"type":"string","minLength":1,"description":"The whole task for the child, written for a reader who has seen nothing else."},"model":{"type":"string","description":"A configured name allowed by subagents.models. Omit to inherit the current model."},"description":{"type":"string","description":"A few words saying what the child is for. The user sees this."},"run_in_background":{"type":"boolean","description":"Return at once with the child's id, to work or exchange messages with it while it runs."}}}`))
+	t := newTool(NameSubagent, "Run a child agent and wait for it to finish. The child starts with none of this conversation, so the prompt must hold everything it needs: the task, the paths and what to report back. It has this session's tools and working directory. Several calls in one response run at the same time, so give them work that does not touch the same files. Returns JSON with the child's last message in final, or an error. With run_in_background set, the call returns at once with the child's id, and you are given the same JSON when the child ends. The user can send you messages while a background child runs, and it goes on.", event.ToolKindOther, []byte(`{"type":"object","required":["prompt"],"properties":{"intent":{"type":"string"},"prompt":{"type":"string","minLength":1,"description":"The whole task for the child, written for a reader who has seen nothing else."},"model":{"type":"string","description":"A configured name allowed by subagents.models. Omit to inherit the current model."},"description":{"type":"string","description":"A few words saying what the child is for. The user sees this."},"run_in_background":{"type":"boolean","description":"Return at once with the child's id, to work or exchange messages with it while it runs."}}}`))
 	t.Summary = "Run a child agent on a task"
 	t.Guidance = []string{
 		"Give " + NameSubagent + " a task that stands on its own and whose working would fill your context, such as a wide search or an independent piece of work. Do small things yourself.",
@@ -57,7 +56,7 @@ func Subagent(spawner *subagent.Spawner, runner subagent.Runner, jobSet *jobs.Se
 		if title == "" {
 			title = NameSubagent
 		}
-		return tools.Description{Title: title, Kind: acp.ToolKindOther}, nil
+		return tools.Description{Title: title, Kind: event.ToolKindOther}, nil
 	}
 	t.Run = subagentTool{spawner: spawner, runner: runner, jobs: jobSet}.run
 	return t, nil
@@ -153,9 +152,9 @@ func childOutput(res subagent.Result, err error) (subagentOutput, transcript.Out
 
 type subagentOutput struct {
 	Final      string           `json:"final,omitzero"`
-	SessionID  acp.SessionId    `json:"session_id,omitzero"`
-	StopReason acp.StopReason   `json:"stop_reason,omitzero"`
-	Usage      *acp.Usage       `json:"usage,omitzero"`
+	SessionID  event.SessionID  `json:"session_id,omitzero"`
+	StopReason event.StopReason `json:"stop_reason,omitzero"`
+	Usage      *event.Usage     `json:"usage,omitzero"`
 	Charged    bool             `json:"charged"`
 	Unread     []string         `json:"unread_messages,omitzero"`
 	Error      *subagentFailure `json:"error,omitzero"`

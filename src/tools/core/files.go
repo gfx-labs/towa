@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"os"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 type editArgs struct {
@@ -60,7 +59,7 @@ type writeArgs struct {
 
 func fileDescription(env tools.Env, cfg config.ToolsFiles, verb string) func(jsontext.Value) (tools.Description, error) {
 	return func(input jsontext.Value) (tools.Description, error) {
-		desc := tools.Description{Title: verb + " file", Kind: acp.ToolKindEdit}
+		desc := tools.Description{Title: verb + " file", Kind: event.ToolKindEdit}
 		var args struct {
 			Path string `json:"file_path"`
 		}
@@ -72,7 +71,7 @@ func fileDescription(env tools.Env, cfg config.ToolsFiles, verb string) func(jso
 			return desc, nil
 		}
 		desc.Title = verb + " " + displayPath(env.Cwd, path)
-		desc.Locations = []acp.ToolCallLocation{{Path: path}}
+		desc.Locations = []string{path}
 		desc.WritePaths = []string{path}
 		return desc, nil
 	}
@@ -115,7 +114,7 @@ func writeTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Rea
 				text = fmt.Sprintf("The file %s has been updated successfully.", path)
 			}
 			result := tools.TextResult(transcript.OutcomeCompleted, text)
-			result.Content = []acp.ToolCallContent{change.Diff()}
+			result.Content = []event.Content{change.Diff()}
 			return result, nil
 		},
 	}
@@ -154,7 +153,7 @@ func editTool(spec provider.Tool, env tools.Env, cfg config.Tools, tracker *Read
 				return editFailure(err, edits), nil
 			}
 			result := tools.TextResult(transcript.OutcomeCompleted, fmt.Sprintf("The file %s has been updated successfully.", path))
-			result.Content = []acp.ToolCallContent{change.Diff()}
+			result.Content = []event.Content{change.Diff()}
 			return result, nil
 		},
 	}

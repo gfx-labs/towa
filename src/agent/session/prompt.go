@@ -9,6 +9,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/support/telemetry"
 	"github.com/gfx-labs/towa/src/tools"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -65,7 +66,7 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	stop := attribute.String("acp.stop_reason", string(result.StopReason))
 	span.SetAttributes(stop)
 	a.turns.Add(ctx, 1, metric.WithAttributes(stop))
-	resp := acp.PromptResponse{StopReason: result.StopReason}
+	resp := acp.PromptResponse{StopReason: acp.StopReason(result.StopReason)}
 	if result.Stop != nil {
 		resp.Meta = harness.Meta(nil, harness.Addition{Stop: result.Stop})
 	}
@@ -75,19 +76,25 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 // runTurn builds the turn for a prompt and runs it, as a slash command or
 // as a turn of the session's runtime.
 func (a *Agent) runTurn(ctx context.Context, s *session, arrival uint64, prompt []acp.ContentBlock) (loop.Result, error) {
-	gate := a.Gate()
+	parts, err := promptParts(prompt)
+	if err != nil {
+		return loop.Result{}, err
+	}
+	clientPrompt, err := systemPrompt(s.systemPrompt)
+	if err != nil {
+		return loop.Result{}, err
+	}
 	turn := loop.Turn{
-		SessionID:    s.id,
+		SessionID:    event.SessionID(s.id),
 		Cwd:          s.cwd,
-		Prompt:       prompt,
+		Prompt:       parts,
 		Dirs:         s.dirs,
-		SystemPrompt: s.systemPrompt,
+		SystemPrompt: clientPrompt,
 		ForkPrompt:   s.forkPrompt(),
-		McpServers:   s.mcpServers,
-		Client:       gate.Client(),
-		Sendable:     gate.Sendable,
-		Update:       func(ctx context.Context, update acp.SessionUpdate) error { return a.send(ctx, s, update) },
-		Permit: func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error) {
+		McpServers:   mcpServers(s.mcpServers),
+		Sendable:     a.Gate().Sendable,
+		Update:       func(ctx context.Context, update event.Update) error { return a.sendEvent(ctx, s, update) },
+		Permit: func(ctx context.Context, tool string, effect tools.Effect, call event.ToolUpdate) (bool, error) {
 			return a.permit(ctx, s, permitRequest{arrival: arrival, tool: tool, effect: effect, call: call})
 		},
 	}
@@ -98,8 +105,7 @@ func (a *Agent) runTurn(ctx context.Context, s *session, arrival uint64, prompt 
 	}
 	a.applyOptions(s, &turn)
 	var result loop.Result
-	var err error
-	if command, args, ok := a.registry().command(prompt); ok && command.Run != nil {
+	if command, args, ok := a.registry().command(parts); ok && command.Run != nil {
 		result, err = command.Run(ctx, CommandCall{
 			Turn: turn, Args: args, Option: s.option,
 			SetOption: func(ctx context.Context, id acp.SessionConfigId, value Value) error {
@@ -142,6 +148,9 @@ func (a *Agent) applyOptions(s *session, turn *loop.Turn) {
 // failure with a typed reason carries it in the error's data, so the client
 // does not have to read the message.
 func stopError(err error) error {
+	if errors.Is(err, loop.ErrEmptyPrompt) {
+		return invalid("%v", err)
+	}
 	// The loop reports a prompt a hook refused as its own error type. It is
 	// carried to the client as a typed stop like the others.
 	stopped, ok := errors.AsType[*loop.StopError](err)

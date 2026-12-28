@@ -13,6 +13,8 @@ import (
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // ModeOption is the id of the config option that holds the session's mode.
@@ -314,11 +316,11 @@ func (r *Registry) applyMeta(meta map[string]any, values map[acp.SessionConfigId
 }
 
 // command returns the command a prompt starts with and the text after it.
-func (r *Registry) command(prompt []acp.ContentBlock) (Command, string, bool) {
-	if len(prompt) == 0 || prompt[0].Text == nil {
+func (r *Registry) command(prompt []transcript.Part) (Command, string, bool) {
+	if len(prompt) == 0 {
 		return Command{}, "", false
 	}
-	text, ok := strings.CutPrefix(prompt[0].Text.Text, "/")
+	text, ok := strings.CutPrefix(prompt[0].Text, "/")
 	if !ok {
 		return Command{}, "", false
 	}
@@ -465,13 +467,10 @@ func modeCommand() Command {
 				}
 			}
 			mode, _ := call.Option(ModeOption)
-			reply := acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-				Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: "Mode: " + string(mode.ID)}},
-			}}
-			if err := call.Turn.Update(ctx, reply); err != nil {
+			if err := call.Turn.Update(ctx, loop.TextChunk("Mode: "+string(mode.ID))); err != nil {
 				return loop.Result{}, err
 			}
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		},
 	}
 }

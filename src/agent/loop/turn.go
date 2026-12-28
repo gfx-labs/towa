@@ -11,8 +11,6 @@ import (
 	"time"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/config"
@@ -24,6 +22,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/repair"
 	"github.com/gfx-labs/towa/src/tools/todo"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // DeniedError is a prompt a hook denied. The turn did not start. It is the
@@ -163,7 +162,7 @@ func (tn *turn) run(ctx context.Context) (out Result, runErr error) {
 		return Result{}, err
 	}
 	if tn.t.Wait && tn.l.o.Jobs != nil {
-		if result, done, err := tn.awaitJobs(ctx, acp.StopReasonEndTurn); done {
+		if result, done, err := tn.awaitJobs(ctx, event.StopReasonEndTurn); done {
 			return result, err
 		}
 	}
@@ -253,7 +252,7 @@ func (tn *turn) ended(ctx context.Context, streamErr error) (Result, bool, error
 		if err := tn.append(ctx, transcript.Item{Interrupted: &transcript.Interrupted{}}); err != nil {
 			return Result{}, true, err
 		}
-		return tn.result(acp.StopReasonCancelled), true, nil
+		return tn.result(event.StopReasonCancelled), true, nil
 	case streamErr != nil:
 		if limit, ok := errors.AsType[*turnLimitError](streamErr); ok {
 			return LimitResult(limit.key, tn.snapshot()), true, nil
@@ -285,7 +284,7 @@ func (tn *turn) closeCalls(ctx context.Context) error {
 	return tn.append(ctx, unrun...)
 }
 
-func (tn *turn) result(reason acp.StopReason) Result {
+func (tn *turn) result(reason event.StopReason) Result {
 	return Result{StopReason: reason, Usage: tn.snapshot().Usage()}
 }
 
@@ -410,10 +409,10 @@ func (tn *turn) discard(ctx context.Context, resp *Response) error {
 
 // notRun tells the client that a call it was shown did not run.
 func (tn *turn) notRun(ctx context.Context, id string) {
-	failed := acp.ToolCallStatusFailed
-	tn.send(ctx, acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{
-		ToolCallId: acp.ToolCallId(id), Status: &failed,
-		Content: []acp.ToolCallContent{tools.TextContent(textNotRun)},
+	failed := event.ToolFailed
+	tn.send(ctx, event.Update{ToolUpdate: &event.ToolUpdate{
+		ID: id, Status: &failed,
+		Content: []event.Content{event.Text(textNotRun)},
 	}})
 }
 
@@ -472,7 +471,7 @@ func (tn *turn) stopped(ctx context.Context, session hooks.Session, stop provide
 	}
 	logHook(ctx, tn.l.o.Logger, tn.t.SessionID, hookErr)
 	if decision.Action == hooks.Allow {
-		if reason == acp.StopReasonEndTurn && tn.l.o.Jobs != nil {
+		if reason == event.StopReasonEndTurn && tn.l.o.Jobs != nil {
 			return tn.awaitJobs(ctx, reason)
 		}
 		return tn.pokeTodos(ctx, reason)
@@ -488,7 +487,7 @@ func (tn *turn) stopped(ctx context.Context, session hooks.Session, stop provide
 // awaitJobs keeps a turn the model ended going while its background work
 // runs: it waits for the next to end or to send a message, and the next
 // request tells the model. The client is told that the turn only waits.
-func (tn *turn) awaitJobs(ctx context.Context, reason acp.StopReason) (Result, bool, error) {
+func (tn *turn) awaitJobs(ctx context.Context, reason event.StopReason) (Result, bool, error) {
 	set := tn.l.o.Jobs
 	if set.Running() && !set.Unreported() {
 		tn.sendWaiting(ctx, true)
@@ -510,9 +509,7 @@ func (tn *turn) awaitJobs(ctx context.Context, reason acp.StopReason) (Result, b
 }
 
 func (tn *turn) sendWaiting(ctx context.Context, waiting bool) {
-	tn.send(ctx, acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{
-		SessionUpdate: "session_info_update", Meta: harness.Meta(nil, harness.Addition{Waiting: &waiting}),
-	}})
+	tn.send(ctx, event.Update{Waiting: &waiting})
 }
 
 // report tells the model how the background work it was not told about
@@ -532,9 +529,9 @@ func (tn *turn) report(ctx context.Context, ended []*jobs.Job, messages []jobs.M
 		if err != nil {
 			return err
 		}
-		tn.send(ctx, acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{
-			ToolCallId: acp.ToolCallId(job.CallID), Status: &status,
-			Content: []acp.ToolCallContent{tools.TextContent(report)},
+		tn.send(ctx, event.Update{ToolUpdate: &event.ToolUpdate{
+			ID: job.CallID, Status: &status,
+			Content: []event.Content{event.Text(report)},
 		}})
 	}
 	if len(reports) > 0 {
@@ -561,8 +558,8 @@ func MessageText(messages []jobs.Message) string {
 
 // pokeTodos ends the turn, unless it ended by itself with todo items
 // unfinished: then it is sent back to them, a bounded number of times.
-func (tn *turn) pokeTodos(ctx context.Context, reason acp.StopReason) (Result, bool, error) {
-	if reason != acp.StopReasonEndTurn || tn.limits.MaxTodoPokes == 0 {
+func (tn *turn) pokeTodos(ctx context.Context, reason event.StopReason) (Result, bool, error) {
+	if reason != event.StopReasonEndTurn || tn.limits.MaxTodoPokes == 0 {
 		return tn.result(reason), true, nil
 	}
 	// Without the tool the model cannot finish or drop an item.
@@ -602,8 +599,8 @@ func (tn *turn) dispatch(ctx context.Context, calls []transcript.ToolCall) (Resu
 		Env:   tools.Env{SessionID: tn.t.SessionID, Cwd: tn.t.Cwd, Dirs: tn.t.Dirs},
 		Left:  left, Limited: limited, LimitKey: config.KeyMaxToolCalls,
 		Permit: tn.t.Permit,
-		Update: func(update acp.SessionToolCallUpdate) {
-			tn.send(ctx, acp.SessionUpdate{ToolCallUpdate: &update})
+		Update: func(update event.ToolUpdate) {
+			tn.send(ctx, event.Update{ToolUpdate: &update})
 		},
 		PutBlob: func(ctx context.Context, mimeType string, content io.Reader) (transcript.Stored, error) {
 			return tn.l.o.Store.PutBlob(ctx, tn.id, mimeType, content)

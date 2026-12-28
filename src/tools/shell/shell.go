@@ -15,13 +15,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/procgroup"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // readChunk is the size of one read from the command's output pipe. It is
@@ -337,7 +336,7 @@ func workDir(env tools.Env, cfg config.ToolsFiles, dir string) (string, error) {
 // all of it on as progress.
 type collector struct {
 	limit       int64
-	progress    func(ctx context.Context, content []acp.ToolCallContent) error
+	progress    func(ctx context.Context, content []event.Content) error
 	progressErr error
 	output      io.Writer
 	outputErr   error
@@ -439,5 +438,5 @@ func (c *collector) send(ctx context.Context, p []byte) {
 	if cut == 0 {
 		return
 	}
-	c.progressErr = c.progress(ctx, []acp.ToolCallContent{tools.TextContent(valid(text[:cut]))})
+	c.progressErr = c.progress(ctx, []event.Content{event.Text(valid(text[:cut]))})
 }

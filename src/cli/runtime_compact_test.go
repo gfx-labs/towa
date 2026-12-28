@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop/looptest"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
@@ -24,6 +23,7 @@ import (
 	"github.com/gfx-labs/towa/src/sidecar/embed"
 	"github.com/gfx-labs/towa/src/support/httpclient"
 	"github.com/gfx-labs/towa/src/support/telemetry"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Recording requires separate approval for exactly one local embedding request.
@@ -32,7 +32,7 @@ const recordRuntimeEmbedding = "TOWA_RECORD_RUNTIME_EMBEDDING"
 func TestRuntimeRetainsSemanticEmbeddingAcrossTurns(t *testing.T) {
 	fixture := looptest.Replay(t, looptest.ReadTurn)
 	id := uuid.NewV7()
-	turn := fixture.Turn(acp.SessionId(id.String()), func(context.Context, acp.SessionUpdate) error { return nil })
+	turn := fixture.Turn(event.SessionID(id.String()), func(context.Context, event.Update) error { return nil })
 	_, err := fixture.Loop.Run(t.Context(), turn)
 	require.NoError(t, err)
 	require.Equal(t, looptest.ReadTurn.Requests, fixture.Served())

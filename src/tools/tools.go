@@ -10,10 +10,9 @@ import (
 	"io"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Tool is one tool as the model is offered it.
@@ -63,8 +62,8 @@ const (
 // Description is how one call appears to the client.
 type Description struct {
 	Title     string
-	Kind      acp.ToolKind
-	Locations []acp.ToolCallLocation
+	Kind      event.ToolKind
+	Locations []string
 	// WritePaths are the absolute paths the call will write.
 	WritePaths []string
 }
@@ -83,7 +82,7 @@ type Call struct {
 
 // Env is what a tool may use from the session it runs in.
 type Env struct {
-	SessionID acp.SessionId
+	SessionID event.SessionID
 	// Cwd is the session's working directory, an absolute path.
 	Cwd string
 	// Dirs are the session's additional directories, absolute paths.
@@ -91,10 +90,10 @@ type Env struct {
 	// Progress sends content to the client while the tool runs. It may be
 	// called any number of times, and not at all. Each call carries only
 	// new content: the loop appends it to what it has already sent, since
-	// the content of an ACP tool call update replaces what the client has.
+	// the content of a tool call update replaces what the client has.
 	// Progress is nil when nobody is listening, so a tool checks before
 	// calling it.
-	Progress func(ctx context.Context, content []acp.ToolCallContent) error
+	Progress func(ctx context.Context, content []event.Content) error
 	// PutBlob keeps content in the session's store, outside the transcript,
 	// and returns the reference to put in a result's Parts beside the text
 	// the model gets. Output gating uses it for the full output it left out.
@@ -110,7 +109,7 @@ type Result struct {
 	Parts []transcript.Part
 	// Content is what the client is shown, such as a diff. When it is empty
 	// the client is shown Parts.
-	Content []acp.ToolCallContent
+	Content []event.Content
 }
 
 // TextResult is a result that holds one text, for the model and the client.

@@ -11,6 +11,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/store"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // session is one conversation. At most one turn runs at a time.
@@ -83,7 +84,7 @@ func newSession(id acp.SessionId, cwd string) *session {
 // earlier prompts have stopped. It answers with the cancelled stop reason
 // when a later cancel or prompt supersedes it, or when ctx ends.
 func (s *session) run(ctx context.Context, arrival uint64, turn func(context.Context) (loop.Result, error)) (loop.Result, error) {
-	cancelled := loop.Result{StopReason: acp.StopReasonCancelled}
+	cancelled := loop.Result{StopReason: event.StopReasonCancelled}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 

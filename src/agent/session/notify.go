@@ -5,12 +5,22 @@ import (
 	"maps"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
+
+// sendEvent sends what a turn or a replay reports for a session.
+func (a *Agent) sendEvent(ctx context.Context, s *session, update event.Update) error {
+	wire, ok := wireUpdate(update)
+	if !ok {
+		return nil
+	}
+	return a.send(ctx, s, wire)
+}
 
 // send sends one update for a session, unless it is of a type the client
 // did not advertise.
 func (a *Agent) send(ctx context.Context, s *session, update acp.SessionUpdate) error {
-	if !a.Gate().Sendable(update) {
+	if !a.Gate().sendable(update) {
 		return nil
 	}
 	return a.client.SessionUpdate(ctx, acp.SessionNotification{SessionId: s.id, Update: update})

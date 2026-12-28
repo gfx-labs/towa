@@ -11,7 +11,6 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
-	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/store"
 )
 
@@ -36,21 +35,13 @@ func (a *Agent) checkDirs(cwd string, dirs []string) error {
 	return nil
 }
 
-// checkSystemPrompt reports a system prompt the prompt builder cannot
-// apply, with the builder's own check, so that the session is not created.
+// checkSystemPrompt reports a system prompt that cannot be applied, so that
+// the session is not created.
 func (a *Agent) checkSystemPrompt(p *acp.SystemPrompt) error {
-	if p == nil {
-		return nil
-	}
-	if !a.supports.SystemPrompt {
+	if p != nil && !a.supports.SystemPrompt {
 		return invalid("systemPrompt is not supported")
 	}
-	_, err := agentctx.Build(agentctx.Prompt{Client: p})
-	_, mode := errors.AsType[*agentctx.UnsupportedModeError](err)
-	_, content := errors.AsType[*agentctx.ContentError](err)
-	if mode || content {
-		return invalid("%v", err)
-	}
+	_, err := systemPrompt(p)
 	return err
 }
 

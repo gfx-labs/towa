@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/extras"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/agent/loop"
@@ -38,6 +36,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/mcp"
 	"github.com/gfx-labs/towa/src/tools/toolset"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // runtimeFactory opens session runtimes. What it holds lives as long as the
@@ -457,12 +456,12 @@ func (f *generation) assembleTools(ctx context.Context, s turnSetup) (toolset.Re
 }
 
 // showPlan sends a plan update on the turn that is running.
-func showPlan(ctx context.Context, env tools.Env, entries []acp.PlanEntry) error {
+func showPlan(ctx context.Context, env tools.Env, entries []event.PlanEntry) error {
 	current, ok := loop.Current(ctx)
 	if !ok || current.Turn.SessionID != env.SessionID {
 		return errors.New("plan update has no matching current turn")
 	}
-	return current.Turn.Update(ctx, acp.SessionUpdate{Plan: &acp.SessionUpdatePlan{Entries: entries}})
+	return current.Turn.Update(ctx, event.Update{Plan: &event.Plan{Entries: entries}})
 }
 
 // prepareEntry fills in one chain entry's preparation and returns its

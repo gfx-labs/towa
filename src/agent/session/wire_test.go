@@ -1,8 +1,9 @@
-package loop_test
+package session
 
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -11,16 +12,21 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/loop"
+	"github.com/gfx-labs/towa/src/provider"
+	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // wire encodes updates as the connection does and decodes them as a client
 // does, so the test sees what a client sees.
-func wire(t *testing.T, updates []acp.SessionUpdate) []map[string]any {
+func wire(t *testing.T, updates []event.Update) []map[string]any {
 	t.Helper()
 	out := make([]map[string]any, len(updates))
 	for i, u := range updates {
-		raw, err := json.Marshal(u)
+		converted, ok := wireUpdate(u)
+		require.True(t, ok)
+		raw, err := json.Marshal(converted)
 		require.NoError(t, err)
 		var back acp.SessionUpdate
 		require.NoError(t, json.Unmarshal(raw, &back), "a client can decode the update: %s", raw)
@@ -30,9 +36,13 @@ func wire(t *testing.T, updates []acp.SessionUpdate) []map[string]any {
 }
 
 func TestUpdatesForAToolCallAndItsResult(t *testing.T) {
-	b := newBench(t)
-	m := loop.Mapper{Tools: b.set()}
-	path := b.path("notes.txt")
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	m := loop.Mapper{Tools: tools.Set{Tools: []tools.Tool{{
+		Spec: provider.Tool{Name: "read"},
+		Describe: func(jsontext.Value) (tools.Description, error) {
+			return tools.Description{Title: "Read " + path, Kind: event.ToolKindRead, Locations: []string{path}}, nil
+		},
+	}}}}
 	input := jsontext.Value(`{"path":` + strconv.Quote(path) + `}`)
 
 	updates, err := m.Updates(transcript.Item{ToolCall: &transcript.ToolCall{ID: "c1", Name: "read", Input: input}}, &loop.Cost{})
@@ -131,7 +141,7 @@ func TestUpdatesForTextThoughtsAndUsage(t *testing.T) {
 			"inputTokens": float64(5210), "outputTokens": float64(90), "totalTokens": float64(5300),
 			"cachedReadTokens": float64(5000), "cachedWriteTokens": float64(200),
 		},
-	}}, wire(t, []acp.SessionUpdate{loop.TokenUsage(usage)}))
+	}}, wire(t, []event.Update{loop.TokenUsage(usage)}))
 
 	usage.Model = "unknown-model"
 	assert.Empty(t, kinds(transcript.Item{Usage: &usage}), "no context size is made up for a model without one")
@@ -151,7 +161,9 @@ func TestAPromptSurvivesTheTripThroughTheTranscript(t *testing.T) {
 			BlobResourceContents: &acp.BlobResourceContents{Uri: "file:///c.bin", Blob: "AAEC"},
 		}}},
 	}
-	item, err := loop.UserItem(prompt)
+	parts, err := promptParts(prompt)
+	require.NoError(t, err)
+	item, err := loop.UserItem(parts)
 	require.NoError(t, err)
 	assert.Equal(t, []byte{0, 1, 2}, item.User.Parts[5].Resource.Data)
 
@@ -159,20 +171,45 @@ func TestAPromptSurvivesTheTripThroughTheTranscript(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, updates, len(prompt))
 	for i, u := range updates {
-		assert.Equal(t, prompt[i], u.UserMessageChunk.Content, "block %d", i)
+		shown, ok := wireUpdate(u)
+		require.True(t, ok)
+		assert.Equal(t, prompt[i], shown.UserMessageChunk.Content, "block %d", i)
 	}
 
-	_, err = loop.UserItem([]acp.ContentBlock{{Image: &acp.ContentBlockImage{Type: "image", MimeType: "image/png", Data: "not base64!"}}})
+	_, err = promptParts([]acp.ContentBlock{{Image: &acp.ContentBlockImage{Type: "image", MimeType: "image/png", Data: "not base64!"}}})
 	assert.Error(t, err)
 
 	// A provider refuses a part that holds nothing, and a stored prompt is
 	// sent again with every later request of the session.
-	empty := acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: ""}}
-	item, err = loop.UserItem([]acp.ContentBlock{empty, prompt[0], empty})
+	item, err = loop.UserItem([]transcript.Part{{}, parts[0], {}})
 	require.NoError(t, err)
 	assert.Equal(t, []transcript.Part{{Text: "look at these"}}, item.User.Parts)
-	_, err = loop.UserItem([]acp.ContentBlock{empty})
+	_, err = loop.UserItem([]transcript.Part{{}})
 	var refused *acp.RequestError
-	require.ErrorAs(t, err, &refused)
+	require.ErrorAs(t, stopError(err), &refused)
 	assert.Equal(t, acp.NewInvalidParams(nil).Code, refused.Code)
+}
+
+// A diff, the plan, a compaction and a turn that only waits, as a client of
+// this version reads them.
+func TestUpdatesForDiffPlanCompactionAndWaiting(t *testing.T) {
+	old, waiting := "a", true
+	assert.Equal(t, []map[string]any{
+		{"sessionUpdate": "tool_call_update", "toolCallId": "c1", "content": []any{
+			map[string]any{"type": "diff", "path": "/a", "oldText": "a", "newText": "b"},
+			map[string]any{"type": "diff", "path": "/new", "newText": "b"},
+		}},
+		{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "x", "status": "pending", "priority": "medium"}}},
+		{"sessionUpdate": "compaction_update", "compactionId": "k", "status": "completed", "summary": []any{map[string]any{"type": "text", "text": "s"}}},
+		{"sessionUpdate": "compaction_update", "compactionId": "k", "status": "completed"},
+		{"sessionUpdate": "session_info_update", "_meta": map[string]any{"towa": map[string]any{"waiting": true}}},
+	}, wire(t, []event.Update{
+		{ToolUpdate: &event.ToolUpdate{ID: "c1", Content: []event.Content{
+			{Diff: &event.Diff{Path: "/a", OldText: &old, NewText: "b"}}, {Diff: &event.Diff{Path: "/new", NewText: "b"}},
+		}}},
+		{Plan: &event.Plan{Entries: []event.PlanEntry{{Content: "x", Status: "pending", Priority: "medium"}}}},
+		{Compaction: &event.Compaction{ID: "k", Summary: "s"}},
+		{Compaction: &event.Compaction{ID: "k"}},
+		{Waiting: &waiting},
+	}))
 }

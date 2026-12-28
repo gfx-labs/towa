@@ -9,14 +9,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/tools/shell"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // jobTailBytes is the most of a job's output read back for the model: the
@@ -124,7 +123,7 @@ func jobOutputTool(spec provider.Tool, cfg config.Tools, jobSet *jobs.Set) tools
 	return tools.Tool{
 		Spec: spec, Effect: tools.ReadOnly,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
-			desc := tools.Description{Title: "Background command output", Kind: acp.ToolKindRead}
+			desc := tools.Description{Title: "Background command output", Kind: event.ToolKindRead}
 			var args jobArgs
 			if err := json.Unmarshal(input, &args); err == nil && args.JobID != "" {
 				desc.Title += ": " + args.JobID
@@ -184,7 +183,7 @@ func jobStopTool(spec provider.Tool, jobSet *jobs.Set) tools.Tool {
 	return tools.Tool{
 		Spec: spec, Effect: tools.Executes,
 		Describe: func(input jsontext.Value) (tools.Description, error) {
-			desc := tools.Description{Title: "Stop background command", Kind: acp.ToolKindExecute}
+			desc := tools.Description{Title: "Stop background command", Kind: event.ToolKindExecute}
 			var args jobArgs
 			if err := json.Unmarshal(input, &args); err == nil && args.JobID != "" {
 				desc.Title += ": " + args.JobID

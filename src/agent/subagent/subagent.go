@@ -11,12 +11,12 @@ import (
 	"sync"
 	"uuid"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Runner runs one turn. *loop.Loop is one.
@@ -58,7 +58,7 @@ type Parent struct {
 	// call asks the parent's client.
 	Turn loop.Turn
 	// Progress is the call's tools.Env.Progress. It may be nil.
-	Progress func(ctx context.Context, content []acp.ToolCallContent) error
+	Progress func(ctx context.Context, content []event.Content) error
 }
 
 // Input is one subagent to run.
@@ -81,13 +81,13 @@ type Result struct {
 	// Final is the text of the child's last response. It is never empty.
 	Final string
 	// SessionID is the child's session in the store.
-	SessionID acp.SessionId
+	SessionID event.SessionID
 	// StopReason is end_turn, max_tokens or refusal. On max_tokens Final
 	// was cut off by the model's output limit.
-	StopReason acp.StopReason
+	StopReason event.StopReason
 	// Usage is what the child's model requests used, nil when none
 	// reported usage.
-	Usage *acp.Usage
+	Usage *event.Usage
 	// Charged says the usage was added to the parent turn, so the parent's
 	// limits count it. It is false when ctx was not from a call the loop
 	// dispatched, and when Usage is nil.
@@ -134,14 +134,14 @@ type Error struct {
 	Depth, Max int
 	Model      string
 	Allowed    []string
-	SessionID  acp.SessionId
+	SessionID  event.SessionID
 	// Stop is set for KindStopped.
 	Stop *harness.Stop
 	// StopReason is how the child's turn ended, when it returned a result.
-	StopReason acp.StopReason
+	StopReason event.StopReason
 	// Usage and Charged are as in Result, including usage the child
 	// reported before its turn failed.
-	Usage   *acp.Usage
+	Usage   *event.Usage
 	Charged bool
 	Err     error
 }
@@ -215,10 +215,10 @@ func (s *Spawner) Run(ctx context.Context, parent Parent, in Input) (Result, err
 
 	shown := &view{progress: parent.Progress}
 	child := parent.Turn
-	child.SessionID = acp.SessionId(uuid.NewV7().String())
+	child.SessionID = event.SessionID(uuid.NewV7().String())
 	child.ParentID = parent.Turn.SessionID
 	child.Jobs = in.Jobs
-	child.Prompt = []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: in.Prompt}}}
+	child.Prompt = []transcript.Part{{Text: in.Prompt}}
 	child.Model = model
 	if model != parent.Turn.Model {
 		// The parent's effort was chosen from its own model's efforts.
@@ -229,7 +229,7 @@ func (s *Spawner) Run(ctx context.Context, parent Parent, in Input) (Result, err
 	child.SwitchModel = nil
 	child.Update = shown.update
 	// The view takes every update and picks what it shows.
-	child.Sendable = func(acp.SessionUpdate) bool { return true }
+	child.Sendable = func(event.Update) bool { return true }
 
 	res, err := runner.Run(context.WithValue(ctx, depthKey{}, at+1), child)
 	charged := false
@@ -252,9 +252,9 @@ func (s *Spawner) Run(ctx context.Context, parent Parent, in Input) (Result, err
 	switch {
 	case res.Stop != nil:
 		ended.Kind, ended.Stop = KindStopped, res.Stop
-	case res.StopReason == acp.StopReasonCancelled:
+	case res.StopReason == event.StopReasonCancelled:
 		ended.Kind = KindCancelled
-	case res.StopReason != acp.StopReasonEndTurn && res.StopReason != acp.StopReasonMaxTokens && res.StopReason != acp.StopReasonRefusal:
+	case res.StopReason != event.StopReasonEndTurn && res.StopReason != event.StopReasonMaxTokens && res.StopReason != event.StopReasonRefusal:
 		ended.Kind = KindFailed
 		ended.Err = fmt.Errorf("unexpected child stop reason %q", res.StopReason)
 	case res.Final == "":
@@ -287,7 +287,7 @@ func (s *Spawner) done() {
 }
 
 // usage turns a turn's totals back into the counts the loop adds up.
-func usage(u acp.Usage) transcript.Usage {
+func usage(u event.Usage) transcript.Usage {
 	var out transcript.Usage
 	if u.InputTokens != nil {
 		out.InputTokens = int64(*u.InputTokens)

@@ -11,6 +11,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/provider/models"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // ModelOption is the id of the config option that holds the session's
@@ -91,16 +92,11 @@ func AddModels(r *Registry, configured []string, unlisted models.Unlisted) error
 				}
 			}
 			current, _ := call.Option(ModelOption)
-			reply := acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-				Content: acp.ContentBlock{Text: &acp.ContentBlockText{
-					Type: "text",
-					Text: "Model: " + string(current.ID) + "\nConfigured: " + strings.Join(names, ", "),
-				}},
-			}}
-			if err := call.Turn.Update(ctx, reply); err != nil {
+			reply := "Model: " + string(current.ID) + "\nConfigured: " + strings.Join(names, ", ")
+			if err := call.Turn.Update(ctx, loop.TextChunk(reply)); err != nil {
 				return loop.Result{}, err
 			}
-			return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 		},
 	})
 }

@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"strings"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/jobs"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // NameMessageAgent is the tool that sends a message between a subagent and
@@ -41,7 +40,7 @@ func MessageAgent(jobSet *jobs.Set, child bool) (tools.Tool, error) {
 	if jobSet == nil {
 		return tools.Tool{}, errors.New("message_agent: no job set")
 	}
-	t := newTool(NameMessageAgent, "Send a message to a subagent you started with run_in_background, by its id, or to the agent that started you, as \"parent\". The other agent reads it before its next model request, also while it works. The call returns once the message is sent. A message to you comes the same way.", acp.ToolKindOther, []byte(`{"type":"object","required":["to","message"],"properties":{"to":{"type":"string","minLength":1,"description":"The id of a running subagent, such as agent1, or parent."},"message":{"type":"string","minLength":1},"wait_for_reply":{"type":"boolean","description":"Only to parent: wait for its reply and return it. Set it when you cannot go on without an answer."}}}`))
+	t := newTool(NameMessageAgent, "Send a message to a subagent you started with run_in_background, by its id, or to the agent that started you, as \"parent\". The other agent reads it before its next model request, also while it works. The call returns once the message is sent. A message to you comes the same way.", event.ToolKindOther, []byte(`{"type":"object","required":["to","message"],"properties":{"to":{"type":"string","minLength":1,"description":"The id of a running subagent, such as agent1, or parent."},"message":{"type":"string","minLength":1},"wait_for_reply":{"type":"boolean","description":"Only to parent: wait for its reply and return it. Set it when you cannot go on without an answer."}}}`))
 	t.Summary = "Send a message to a running subagent or to your parent agent"
 	if child {
 		t.Guidance = []string{"You are a subagent: another agent started you and is given your last message when you end. Use " + NameMessageAgent + " to \"" + parentName + "\" for what it should know or decide before then, not for your result."}
@@ -51,7 +50,7 @@ func MessageAgent(jobSet *jobs.Set, child bool) (tools.Tool, error) {
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return tools.Description{}, err
 		}
-		return tools.Description{Title: fmt.Sprintf("Message %s: %s", in.To, in.Message), Kind: acp.ToolKindOther}, nil
+		return tools.Description{Title: fmt.Sprintf("Message %s: %s", in.To, in.Message), Kind: event.ToolKindOther}, nil
 	}
 	t.Run = messageTool{jobs: jobSet}.run
 	return t, nil

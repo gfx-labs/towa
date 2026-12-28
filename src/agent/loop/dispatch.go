@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	acp "github.com/gfx-labs/go-acp"
-
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/tools"
@@ -20,6 +18,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools/gate"
 	"github.com/gfx-labs/towa/src/tools/repair"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // Settle decides the result of a call that was dispatched: tool.Run was
@@ -58,7 +57,7 @@ func JobFor(tool tools.Tool, d tools.Description) tools.Job {
 		job.WritePaths = append(job.WritePaths, filepath.Clean(p))
 	}
 	for _, l := range d.Locations {
-		job.ReadPaths = append(job.ReadPaths, filepath.Clean(l.Path))
+		job.ReadPaths = append(job.ReadPaths, filepath.Clean(l))
 	}
 	return job
 }
@@ -113,12 +112,12 @@ type Dispatcher struct {
 	Limited  bool
 	LimitKey string
 	// Permit is Turn.Permit. Nil allows every call.
-	Permit func(ctx context.Context, tool string, effect tools.Effect, call acp.ToolCallUpdate) (bool, error)
+	Permit func(ctx context.Context, tool string, effect tools.Effect, call event.ToolUpdate) (bool, error)
 	// Hooks runs the pre_tool and post_tool hooks. Nil runs none.
 	Hooks *hooks.Runner
 	// Update sends an update for a call. It may be called from several
 	// goroutines at once.
-	Update func(update acp.SessionToolCallUpdate)
+	Update func(update event.ToolUpdate)
 	// PutBlob is tools.Env.PutBlob for this session.
 	PutBlob func(ctx context.Context, mimeType string, content io.Reader) (transcript.Stored, error)
 	Logger  *slog.Logger
@@ -279,9 +278,9 @@ func (d Dispatcher) decide(ctx context.Context, b *budget, id, name string, raw 
 	}
 	if d.Permit != nil {
 		kind := desc.Kind
-		allowed, err := d.Permit(ctx, name, tool.Effect, acp.ToolCallUpdate{
-			ToolCallId: acp.ToolCallId(id), Title: &desc.Title, Kind: &kind,
-			Locations: desc.Locations, RawInput: input,
+		allowed, err := d.Permit(ctx, name, tool.Effect, event.ToolUpdate{
+			ID: id, Title: &desc.Title, Kind: &kind,
+			Locations: desc.Locations, Input: input,
 		})
 		denied, refused := errors.AsType[*NotRunError](err)
 		switch {
@@ -351,7 +350,7 @@ func (d Dispatcher) session() hooks.Session {
 	return hooks.Session{ID: string(d.Env.SessionID), Cwd: d.Env.Cwd}
 }
 
-func logHook(ctx context.Context, logger *slog.Logger, session acp.SessionId, err error) {
+func logHook(ctx context.Context, logger *slog.Logger, session event.SessionID, err error) {
 	if err == nil {
 		return
 	}
@@ -368,18 +367,18 @@ func (d Dispatcher) runOne(ctx context.Context, b *budget, call transcript.ToolC
 	if ctx.Err() != nil {
 		return tools.TextResult(transcript.OutcomeCancelled, textInterrupted)
 	}
-	id := acp.ToolCallId(call.ID)
-	running := acp.ToolCallStatusInProgress
-	d.Update(acp.SessionToolCallUpdate{ToolCallId: id, Status: &running})
+	id := call.ID
+	running := event.ToolInProgress
+	d.Update(event.ToolUpdate{ID: id, Status: &running})
 
 	// A tool may report progress from more than one goroutine.
 	var mu sync.Mutex
-	var shown []acp.ToolCallContent
-	progress := func(_ context.Context, content []acp.ToolCallContent) error {
+	var shown []event.Content
+	progress := func(_ context.Context, content []event.Content) error {
 		mu.Lock()
 		defer mu.Unlock()
 		shown = append(shown, content...)
-		d.Update(acp.SessionToolCallUpdate{ToolCallId: id, Content: slices.Clone(shown)})
+		d.Update(event.ToolUpdate{ID: id, Content: slices.Clone(shown)})
 		return nil
 	}
 	// A tool that runs other calls, the batch, finds its dispatcher here.
@@ -392,7 +391,7 @@ func (d Dispatcher) runOne(ctx context.Context, b *budget, call transcript.ToolC
 // the tool call the client was sent for it.
 func (d Dispatcher) execute(
 	ctx context.Context, id, clientID string, p planned,
-	progress func(context.Context, []acp.ToolCallContent) error,
+	progress func(context.Context, []event.Content) error,
 ) tools.Result {
 	name := p.tool.Spec.Name
 	env := d.Env

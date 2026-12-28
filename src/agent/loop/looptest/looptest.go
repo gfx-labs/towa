@@ -26,7 +26,6 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/hooks"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/auth"
@@ -42,6 +41,7 @@ import (
 	"github.com/gfx-labs/towa/src/tools"
 	"github.com/gfx-labs/towa/src/tools/fsops"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 // EnvRecord names the variable that must be set for the recordings to be
@@ -119,11 +119,11 @@ type Fixture struct {
 
 // Turn returns the scenario's prompt as a turn of the given session, with
 // its updates sent to update.
-func (f *Fixture) Turn(session acp.SessionId, update func(context.Context, acp.SessionUpdate) error) loop.Turn {
+func (f *Fixture) Turn(session event.SessionID, update func(context.Context, event.Update) error) loop.Turn {
 	return loop.Turn{
 		SessionID: session,
 		Cwd:       f.Cwd,
-		Prompt:    []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: f.scenario.Prompt}}},
+		Prompt:    []transcript.Part{{Text: f.scenario.Prompt}},
 		Update:    update,
 	}
 }
@@ -338,7 +338,7 @@ func ReadTool(cfg config.ToolsFiles) tools.Tool {
 				return tools.Description{}, err
 			}
 			return tools.Description{
-				Title: "Read " + in.Path, Kind: acp.ToolKindRead, Locations: []acp.ToolCallLocation{{Path: in.Path}},
+				Title: "Read " + in.Path, Kind: event.ToolKindRead, Locations: []string{in.Path},
 			}, nil
 		},
 		Run: func(ctx context.Context, call tools.Call) (tools.Result, error) {

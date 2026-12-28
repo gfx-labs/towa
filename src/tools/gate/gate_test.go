@@ -91,7 +91,7 @@ func TestALargeResultIsWithheldUntilAccepted(t *testing.T) {
 	require.Equal(t, full, string(kept))
 	// The client is still shown all of it.
 	require.Len(t, got.Content, 1)
-	require.Equal(t, full, got.Content[0].Content.Content.Text.Text)
+	require.Equal(t, full, got.Content[0].Part.Text)
 
 	// Accepted, or gating off: the result is untouched.
 	got, sum = gate.Apply(ctx, env, cfg.Gate, large, true)

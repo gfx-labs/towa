@@ -46,7 +46,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 	stopped := make(chan string)
 	stored := storedTurn(st)
 	options := agentOptions(func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
-		if turn.Prompt[0].Text.Text != "wait" {
+		if turn.Prompt[0].Text != "wait" {
 			return stored(ctx, turn)
 		}
 		started <- string(turn.SessionID)

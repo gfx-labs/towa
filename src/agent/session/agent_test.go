@@ -22,6 +22,7 @@ import (
 	"github.com/gfx-labs/towa/src/agent/session"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/support/ostest"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func absTestPath(elems ...string) string {
@@ -113,7 +114,7 @@ func start(t *testing.T, w *acptest.Wire) string {
 // each turn's prompt text as the turn starts.
 func untilCancelled(started chan<- string) session.TurnFunc {
 	return func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
-		started <- turn.Prompt[0].Text.Text
+		started <- turn.Prompt[0].Text
 		<-ctx.Done()
 		return loop.Result{}, ctx.Err()
 	}
@@ -144,10 +145,10 @@ func TestNewPromptCancelsTheRunningTurn(t *testing.T) {
 		w := serve(t, func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
 			require.Equal(t, int32(1), running.Add(1), "two turns ran in one session at once")
 			defer running.Add(-1)
-			text := turn.Prompt[0].Text.Text
+			text := turn.Prompt[0].Text
 			started <- text
 			if text == "second" {
-				return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+				return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 			}
 			<-ctx.Done()
 			return loop.Result{}, ctx.Err()
@@ -204,8 +205,8 @@ func TestACommandLeavesATurnOpenForBackgroundWork(t *testing.T) {
 func TestCancelAppliesOnlyToPromptsBeforeIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := serve(t, func(ctx context.Context, turn loop.Turn) (loop.Result, error) {
-			if turn.Prompt[0].Text.Text == "second" {
-				return loop.Result{StopReason: acp.StopReasonEndTurn}, nil
+			if turn.Prompt[0].Text == "second" {
+				return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 			}
 			<-ctx.Done()
 			return loop.Result{}, ctx.Err()
@@ -297,7 +298,7 @@ func TestStoppedTurnCarriesATypedReason(t *testing.T) {
 			w.Send(prompt(`1`, id, "hi"))
 			got, _ := w.Await(`1`)
 			require.NotNil(t, got[`1`].Error)
-			addition, ok, err := harness.FromError(got[`1`].Error)
+			addition, ok, err := harness.FromError(got[`1`].Error.Data)
 			require.NoError(t, err)
 			require.True(t, ok)
 			require.Equal(t, &want, addition.Stop)
@@ -308,7 +309,7 @@ func TestStoppedTurnCarriesATypedReason(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			want := harness.Stop{Kind: harness.StopLimit, Limit: "limits.max_tool_calls"}
 			w := serve(t, func(context.Context, loop.Turn) (loop.Result, error) {
-				return loop.Result{StopReason: acp.StopReasonMaxTurnRequests, Stop: &want}, nil
+				return loop.Result{StopReason: event.StopReasonMaxTurnRequests, Stop: &want}, nil
 			})
 			id := start(t, w)
 

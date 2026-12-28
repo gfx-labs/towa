@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/transcript"
+	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
-func (tn *turn) toolUpdate(ctx context.Context, r transcript.ToolResult, content []acp.ToolCallContent) {
+func (tn *turn) toolUpdate(ctx context.Context, r transcript.ToolResult, content []event.Content) {
 	update, err := ToolResult(r, content)
 	if err != nil {
 		tn.sendMu.Lock()
@@ -17,12 +17,12 @@ func (tn *turn) toolUpdate(ctx context.Context, r transcript.ToolResult, content
 		tn.sendMu.Unlock()
 		return
 	}
-	tn.send(ctx, acp.SessionUpdate{ToolCallUpdate: &update})
+	tn.send(ctx, event.Update{ToolUpdate: &update})
 }
 
 // send sends one update. The first failure is kept and ends the turn: a
 // client that cannot be reached is not worth spending tokens on.
-func (tn *turn) send(ctx context.Context, update acp.SessionUpdate) {
+func (tn *turn) send(ctx context.Context, update event.Update) {
 	_ = tn.update(ctx, update)
 }
 
@@ -34,7 +34,7 @@ func (tn *turn) sendFailure() error {
 	return tn.sendErr
 }
 
-func (tn *turn) update(ctx context.Context, update acp.SessionUpdate) error {
+func (tn *turn) update(ctx context.Context, update event.Update) error {
 	tn.sendMu.Lock()
 	defer tn.sendMu.Unlock()
 	if tn.sendErr != nil {
