@@ -4,7 +4,9 @@
 package harness
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -71,48 +73,47 @@ type Addition struct {
 	Waiting *bool `json:"waiting,omitzero"`
 }
 
-// Meta returns meta with a under Key. meta may be nil.
-func Meta(meta map[string]any, a Addition) map[string]any {
-	out := make(map[string]any, len(meta)+1)
-	for k, v := range meta {
-		out[k] = v
+// Values returns the members of what is under Key in a message's _meta. It
+// reports false when there is nothing under it.
+func Values(meta map[string]jsontext.Value) (values map[string]jsontext.Value, ok bool, err error) {
+	raw, ok := meta[Key]
+	if !ok {
+		return nil, false, nil
 	}
-	out[Key] = a
-	return out
+	if values, err = object(raw); err != nil {
+		return nil, true, fmt.Errorf("_meta.%s %w", Key, err)
+	}
+	return values, true, nil
+}
+
+func object(raw jsontext.Value) (map[string]jsontext.Value, error) {
+	var out map[string]jsontext.Value
+	if raw.Kind() != '{' {
+		return nil, errors.New("is not an object")
+	}
+	return out, json.Unmarshal(raw, &out)
 }
 
 // FromMeta reads the addition in a message's _meta. It reports false when
 // there is none.
-func FromMeta(meta map[string]any) (Addition, bool, error) {
-	return decode(meta)
-}
-
-// FromError reads the addition in the data of an error response. It reports
-// false when there is none.
-func FromError(errorData any) (Addition, bool, error) {
-	data, ok := errorData.(map[string]any)
+func FromMeta(meta map[string]jsontext.Value) (Addition, bool, error) {
+	raw, ok := meta[Key]
 	if !ok {
 		return Addition{}, false, nil
-	}
-	return decode(data)
-}
-
-func decode(from map[string]any) (Addition, bool, error) {
-	value, ok := from[Key]
-	if !ok {
-		return Addition{}, false, nil
-	}
-	if a, ok := value.(Addition); ok {
-		return a, true, nil
-	}
-	// The value came off the wire as untyped JSON.
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return Addition{}, false, fmt.Errorf("harness: %w", err)
 	}
 	var a Addition
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return Addition{}, false, fmt.Errorf("harness: %w", err)
 	}
 	return a, true, nil
+}
+
+// FromError reads the addition in the data of an error response. It reports
+// false when there is none.
+func FromError(data jsontext.Value) (Addition, bool, error) {
+	members, err := object(data)
+	if err != nil {
+		return Addition{}, false, nil //nolint:nilerr // Data of another shape is not towa's.
+	}
+	return FromMeta(members)
 }

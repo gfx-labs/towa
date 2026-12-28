@@ -22,7 +22,7 @@ buildGo127Module {
 
   # The hash of the modules go.sum names. After a dependency changes, set it
   # to lib.fakeHash, build, and copy the hash the error prints.
-  vendorHash = "sha256-zOgNUJ3oJxuwOGs8tBf24wNez8AI3JAJz2YuLhvXJDM=";
+  vendorHash = "sha256-h2oqAgvs6IfcL6Jn2jCBzjg526uBHZq+wJmg4zjY6I0=";
 
   subPackages = [ "cmd/towa" ];
 

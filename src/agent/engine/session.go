@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"io"
 	"maps"
 	"sync"
@@ -31,7 +32,7 @@ type Session struct {
 	// perTurn are the changes the session's _meta overrides make to each
 	// turn.
 	perTurn    []func(*loop.Turn)
-	overrides  map[string]any
+	overrides  map[string]jsontext.Value
 	finishOpen func()
 
 	// setMu orders changes to config options with the updates about them.

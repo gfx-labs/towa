@@ -33,12 +33,12 @@ func TestMCPServersReachTheClient(t *testing.T) {
 				require.True(t, base.Elicitation.Form)
 				require.False(t, base.Elicitation.URL)
 				return engine.Runtime{Turn: func(ctx context.Context, _ loop.Turn) (loop.Result, error) {
-					call := mcp.ACPCall{ServerID: "s1", RequestID: "r1", Method: "tools/list", Params: map[string]any{"a": "b"}}
+					call := mcp.ACPCall{ServerID: "s1", RequestID: "r1", Method: "tools/list", Params: map[string]jsontext.Value{"a": jsontext.Value(`"b"`)}}
 					for range 2 {
 						got, err := base.MessageMCP(ctx, call)
 						outcomes <- outcome{got, err}
 					}
-					ask := mcp.Ask{Message: "which?", Schema: jsontext.Value(`{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}`)}
+					ask := mcp.Ask{Message: "which?", Schema: jsontext.Value(`{"type":"object","properties":{"n":{"type":"string"},"i":{"type":"integer"}},"required":["n"]}`)}
 					for range 2 {
 						got, err := base.Elicitation.Create(ctx, ask)
 						outcomes <- outcome{got, err}
@@ -70,7 +70,7 @@ func TestMCPServersReachTheClient(t *testing.T) {
 		message := `{"serverId":"s1","requestId":"r1","method":"tools/list","params":{"a":"b"}}`
 		got := exchange("mcp/message", message, `{"result":{"tools":[]}}`)
 		require.NoError(t, got.err)
-		require.Equal(t, map[string]any{"tools": []any{}}, got.value)
+		require.Equal(t, jsontext.Value(`{"tools":[]}`), got.value)
 		got = exchange("mcp/message", message, `{"error":{"code":-32601,"message":"no such method","data":{"x":1}}}`)
 		var failed *jsonrpc.Error
 		require.ErrorAs(t, got.err, &failed)
@@ -79,10 +79,10 @@ func TestMCPServersReachTheClient(t *testing.T) {
 
 		encoded, err := json.Marshal(id)
 		require.NoError(t, err)
-		form := `{"mode":"form","sessionId":` + string(encoded) + `,"message":"which?","requestedSchema":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`
-		got = exchange("elicitation/create", form, `{"action":"accept","content":{"n":"7"}}`)
+		form := `{"mode":"form","sessionId":` + string(encoded) + `,"message":"which?","requestedSchema":{"type":"object","properties":{"n":{"type":"string"},"i":{"type":"integer"}},"required":["n"]}}`
+		got = exchange("elicitation/create", form, `{"action":"accept","content":{"n":"7","i":9007199254740993}}`)
 		require.NoError(t, got.err)
-		require.Equal(t, mcp.Answer{Action: "accept", Content: map[string]any{"n": "7"}}, got.value)
+		require.Equal(t, mcp.Answer{Action: "accept", Content: map[string]any{"n": "7", "i": int64(9007199254740993)}}, got.value)
 		got = exchange("elicitation/create", form, `{"action":"decline"}`)
 		require.Equal(t, mcp.Answer{Action: "decline"}, got.value)
 		w.Await(`1`)

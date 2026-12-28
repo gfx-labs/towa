@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
@@ -20,10 +21,10 @@ import (
 // savedState holds session settings not represented by the store's named
 // fields. MCP servers are supplied by each attach, never stored here.
 type savedState struct {
-	Values       map[string]Value `json:"values"`
-	Overrides    map[string]any   `json:"overrides"`
-	SystemPrompt *savedPrompt     `json:"systemPrompt,omitzero"`
-	Fork         *config.Fork     `json:"fork,omitzero"`
+	Values       map[string]Value          `json:"values"`
+	Overrides    map[string]jsontext.Value `json:"overrides"`
+	SystemPrompt *savedPrompt              `json:"systemPrompt,omitzero"`
+	Fork         *config.Fork              `json:"fork,omitzero"`
 }
 
 // savedPrompt is a system prompt as a client sends it.
@@ -70,7 +71,7 @@ type restored struct {
 	values map[string]Value
 	fork   *config.Fork
 	// meta is the request's _meta with the stored overrides under it.
-	meta         map[string]any
+	meta         map[string]jsontext.Value
 	systemPrompt *agentctx.SystemPrompt
 }
 
@@ -95,28 +96,29 @@ func (h *Host) restore(meta store.Meta, r Request) (restored, error) {
 	}
 	out.meta = maps.Clone(r.Meta)
 	if out.meta == nil {
-		out.meta = map[string]any{}
+		out.meta = map[string]jsontext.Value{}
 	}
 	overrides := maps.Clone(state.Overrides)
 	if overrides == nil {
-		overrides = map[string]any{}
+		overrides = map[string]jsontext.Value{}
 	}
-	if raw, ok := r.Meta[harness.Key]; ok {
-		incoming, ok := raw.(map[string]any)
-		if !ok {
-			return restored{}, invalid("_meta.%s is not an object", harness.Key)
-		}
-		maps.Copy(overrides, incoming)
+	incoming, _, err := harness.Values(r.Meta)
+	if err != nil {
+		return restored{}, invalid("%v", err)
 	}
+	maps.Copy(overrides, incoming)
 	if len(overrides) > 0 {
-		out.meta[harness.Key] = overrides
+		if out.meta[harness.Key], err = json.Marshal(overrides); err != nil {
+			return restored{}, err
+		}
 	}
 	return out, nil
 }
 
-func overrides(meta map[string]any) map[string]any {
-	raw, _ := meta[harness.Key].(map[string]any)
-	return maps.Clone(raw)
+// overrides returns the overrides in a _meta that ApplyMeta has accepted.
+func overrides(meta map[string]jsontext.Value) map[string]jsontext.Value {
+	values, _, _ := harness.Values(meta)
+	return values
 }
 
 // storedMeta reads a session's Meta from the store. An id the store cannot
@@ -159,17 +161,13 @@ func (s *Session) fillMeta(meta *store.Meta) error {
 	}
 	// Select-only overrides have already become config values. Reapplying
 	// them later would undo a later change of the option.
-	turnOverrides := map[string]any{}
+	turnOverrides := map[string]jsontext.Value{}
 	for _, override := range s.conn.host.registry().Overrides() {
 		value, ok := s.overrides[override.Key]
 		if !ok {
 			continue
 		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		effect, err := override.Parse(encoded)
+		effect, err := override.Parse(value)
 		if err != nil {
 			return err
 		}

@@ -247,7 +247,7 @@ func TestCloseStopsTheTurnAndForgetsTheSession(t *testing.T) {
 		got, _ = w.Await(`3`, `4`)
 		require.NotNil(t, got[`3`].Error)
 		require.Equal(t, acp.NewResourceNotFound(nil).Code, got[`3`].Error.Code)
-		require.Equal(t, map[string]any{"sessionId": id}, got[`3`].Error.Data)
+		require.JSONEq(t, `{"sessionId":"`+id+`"}`, string(got[`3`].Error.Data))
 		require.JSONEq(t, `{}`, string(got[`4`].Result))
 	})
 }

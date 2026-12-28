@@ -477,9 +477,11 @@ func TestASessionIsOpenInOneProcessAtATime(t *testing.T) {
 		refused, _ := other.call(`1`, request(`1`, method, `{"sessionId":"`+id+`","cwd":`+workDirJSON+`,"mcpServers":[]}`))
 		require.NotNil(t, refused.Error, method)
 		require.Equal(t, acp.NewInvalidRequest(nil).Code, refused.Error.Code, method)
-		data, ok := refused.Error.Data.(map[string]any)
-		require.True(t, ok, method)
-		require.EqualValues(t, holder.cmd.Process.Pid, data["pid"], method)
+		var data struct {
+			PID int `json:"pid"`
+		}
+		require.NoError(t, json.Unmarshal(refused.Error.Data, &data), method)
+		require.Equal(t, holder.cmd.Process.Pid, data.PID, method)
 	}
 
 	require.NoError(t, holder.cmd.Process.Kill())

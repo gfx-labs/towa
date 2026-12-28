@@ -167,7 +167,7 @@ func TestForkSettings(t *testing.T) {
 		require.Nil(t, got[`1`].Error)
 		var resp acp.UnstableForkSessionResponse
 		require.NoError(t, json.Unmarshal(got[`1`].Result, &resp))
-		return acp.SessionId(resp.SessionId)
+		return resp.SessionId
 	}
 	check := func(id acp.SessionId, readOnly bool) []string {
 		t.Helper()

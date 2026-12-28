@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"maps"
@@ -31,7 +32,7 @@ type Request struct {
 	// Options are values to start with. One that does not apply is ignored.
 	Options []OptionValue
 	// Meta is the request's _meta.
-	Meta map[string]any
+	Meta map[string]jsontext.Value
 }
 
 // Opened is a session that is now live on the connection.

@@ -16,7 +16,6 @@ func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.Init
 		return acp.InitializeResponse{}, wireError(err)
 	}
 	a.mu.Lock()
-	a.initialized = true
 	a.gate = NewGate(p.ClientCapabilities)
 	a.mu.Unlock()
 
@@ -45,7 +44,7 @@ func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.Init
 		capabilities.SessionCapabilities.List = &acp.SessionListCapabilities{}
 		capabilities.SessionCapabilities.Delete = &acp.SessionDeleteCapabilities{}
 		capabilities.SessionCapabilities.Fork = &acp.SessionForkCapabilities{
-			Meta: harness.Meta(nil, harness.Addition{Fork: &harness.ForkCapabilities{Prompt: true, ReadOnly: true, DropTurns: true}}),
+			Meta: flags(harness.Addition{Fork: &harness.ForkCapabilities{Prompt: true, ReadOnly: true, DropTurns: true}}),
 		}
 		capabilities.SessionCapabilities.Archive = &acp.SessionArchiveCapabilities{}
 	}

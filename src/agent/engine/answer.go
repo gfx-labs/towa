@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -23,7 +24,7 @@ type Prompt struct {
 	Arrival uint64
 	Parts   []transcript.Part
 	// Meta is the request's _meta, which can name the trace it is part of.
-	Meta map[string]any
+	Meta map[string]jsontext.Value
 }
 
 // Answer answers a prompt, once the answers to earlier ones have stopped:

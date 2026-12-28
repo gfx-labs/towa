@@ -2,7 +2,6 @@ package enginev1
 
 import (
 	"encoding/base64"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
@@ -30,7 +29,7 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 		return acp.SessionUpdate{ToolCall: &acp.SessionUpdateToolCall{
 			ToolCallId: acp.ToolCallId(c.ID), Name: &c.Name, Title: c.Title,
 			Kind: acp.ToolKind(c.Kind), Status: acp.ToolCallStatus(c.Status),
-			Locations: wireLocations(c.Locations), RawInput: wireInput(c.Input), Content: wireContent(c.Content),
+			Locations: wireLocations(c.Locations), RawInput: c.Input, Content: wireContent(c.Content),
 		}}, true
 	case u.ToolUpdate != nil:
 		// The two types have the same fields but for the discriminator.
@@ -47,8 +46,8 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 		return acp.SessionUpdate{Plan: &acp.SessionUpdatePlan{Entries: entries}}, true
 	case u.Context != nil:
 		out := &acp.SessionUsageUpdate{
-			Meta: harness.Meta(nil, harness.Addition{Model: u.Context.Model}),
-			Size: u.Context.Size, Used: u.Context.Used,
+			Meta: flags(harness.Addition{Model: u.Context.Model}),
+			Size: int64(u.Context.Size), Used: int64(u.Context.Used),
 		}
 		if cost := u.Context.Cost; cost != nil {
 			out.Cost = &acp.Cost{Amount: cost.Amount, Currency: cost.Currency}
@@ -57,9 +56,9 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 	case u.Tokens != nil:
 		n := u.Tokens.Usage
 		return acp.SessionUpdate{TokenUsage: &acp.SessionUpdateTokenUsage{Model: optional(u.Tokens.Model), Usage: acp.Usage{
-			CachedReadTokens: n.CachedReadTokens, CachedWriteTokens: n.CachedWriteTokens,
-			InputTokens: n.InputTokens, OutputTokens: n.OutputTokens,
-			ThoughtTokens: n.ThoughtTokens, TotalTokens: n.TotalTokens,
+			CachedReadTokens: count(n.CachedReadTokens), CachedWriteTokens: count(n.CachedWriteTokens),
+			InputTokens: count(n.InputTokens), OutputTokens: count(n.OutputTokens),
+			ThoughtTokens: count(n.ThoughtTokens), TotalTokens: int64(n.TotalTokens),
 		}}}, true
 	case u.Notice != nil:
 		return acp.SessionUpdate{Notice: &acp.SessionUpdateNotice{
@@ -75,7 +74,7 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 	case u.Waiting != nil:
 		// This version has no state for a turn that only waits.
 		return acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{
-			SessionUpdate: "session_info_update", Meta: harness.Meta(nil, harness.Addition{Waiting: u.Waiting}),
+			SessionUpdate: "session_info_update", Meta: flags(harness.Addition{Waiting: u.Waiting}),
 		}}, true
 	}
 	return acp.SessionUpdate{}, false
@@ -84,7 +83,7 @@ func wireUpdate(u event.Update) (acp.SessionUpdate, bool) {
 func wireToolUpdate(u event.ToolUpdate) acp.ToolCallUpdate {
 	out := acp.ToolCallUpdate{
 		ToolCallId: acp.ToolCallId(u.ID), Title: u.Title,
-		Locations: wireLocations(u.Locations), RawInput: wireInput(u.Input), Content: wireContent(u.Content),
+		Locations: wireLocations(u.Locations), RawInput: u.Input, Content: wireContent(u.Content),
 	}
 	if u.Kind != nil {
 		out.Kind = new(acp.ToolKind(*u.Kind))
@@ -95,12 +94,21 @@ func wireToolUpdate(u event.ToolUpdate) acp.ToolCallUpdate {
 	return out
 }
 
-// wireInput keeps an argument that is not there out of the message.
-func wireInput(input jsontext.Value) any {
-	if len(input) == 0 {
+// flags returns the _meta with an addition of names, flags and capabilities,
+// which always encode.
+func flags(a harness.Addition) acp.Meta {
+	var meta acp.Meta
+	if err := meta.Set(harness.Key, a); err != nil {
+		panic(err)
+	}
+	return meta
+}
+
+func count(n *int) *int64 {
+	if n == nil {
 		return nil
 	}
-	return input
+	return new(int64(*n))
 }
 
 func wireLocations(paths []string) []acp.ToolCallLocation {

@@ -28,7 +28,7 @@ type opening struct {
 	servers []acp.McpServer
 	prompt  *acp.SystemPrompt
 	options []acp.InitialSessionConfigOption
-	meta    map[string]any
+	meta    acp.Meta
 }
 
 // openRequest returns a request that opens a session as the engine takes it.
@@ -112,7 +112,7 @@ func headers(list []acp.HttpHeader) map[string]string {
 // MessageMCP sends one MCP request to a server the client provides.
 func (p peer) MessageMCP(ctx context.Context, call mcp.ACPCall) (any, error) {
 	answer, err := p.client.UnstableMessageMcp(ctx, acp.UnstableMessageMcpRequest{
-		ServerId: acp.UnstableMcpServerAcpId(call.ServerID), RequestId: acp.UnstableMcpRequestId(call.RequestID),
+		ServerId: acp.McpServerAcpId(call.ServerID), RequestId: acp.UnstableMcpRequestId(call.RequestID),
 		Method: call.Method, Params: call.Params,
 	})
 	switch {
@@ -121,13 +121,8 @@ func (p peer) MessageMCP(ctx context.Context, call mcp.ACPCall) (any, error) {
 	case answer.Result != nil:
 		return answer.Result.Result, nil
 	case answer.Error != nil:
-		failed := &jsonrpc.Error{Code: int64(answer.Error.Error.Code), Message: answer.Error.Error.Message}
-		if data := answer.Error.Error.Data; data != nil {
-			if failed.Data, err = json.Marshal(data); err != nil {
-				return nil, fmt.Errorf("session: the MCP error's data: %w", err)
-			}
-		}
-		return nil, failed
+		e := answer.Error.Error
+		return nil, &jsonrpc.Error{Code: e.Code, Message: e.Message, Data: []byte(e.Data)}
 	}
 	return nil, errors.New("the answer has neither a result nor an error")
 }
@@ -146,7 +141,7 @@ func (p peer) Elicitation(session event.SessionID) *mcp.Elicitation {
 			if ask.URL != "" {
 				params.Url = &acp.CreateElicitationUrl{SessionId: id, Message: ask.Message, Url: ask.URL, ElicitationId: acp.ElicitationId(ask.ID)}
 			} else {
-				schema := acp.ElicitationSchema{Type: acp.ElicitationSchemaTypeObject, Properties: map[string]any{}}
+				schema := acp.ElicitationSchema{Type: acp.ElicitationSchemaTypeObject, Properties: map[string]acp.ElicitationPropertySchema{}}
 				if len(ask.Schema) != 0 {
 					if err := json.Unmarshal(ask.Schema, &schema); err != nil {
 						return mcp.Answer{}, fmt.Errorf("session: requestedSchema: %w", err)
@@ -159,7 +154,7 @@ func (p peer) Elicitation(session event.SessionID) *mcp.Elicitation {
 			case err != nil:
 				return mcp.Answer{}, err
 			case answer.Accept != nil:
-				return mcp.Answer{Action: "accept", Content: answer.Accept.Content}, nil
+				return mcp.Answer{Action: "accept", Content: fields(answer.Accept.Content)}, nil
 			case answer.Decline != nil:
 				return mcp.Answer{Action: "decline"}, nil
 			case answer.Cancel != nil:
@@ -171,4 +166,27 @@ func (p peer) Elicitation(session event.SessionID) *mcp.Elicitation {
 			return p.client.CompleteElicitation(ctx, acp.CompleteElicitationNotification{ElicitationId: acp.ElicitationId(id)})
 		},
 	}
+}
+
+// fields returns the content of an accepted form as plain values.
+func fields(content map[string]acp.ElicitationContentValue) map[string]any {
+	if content == nil {
+		return nil
+	}
+	out := make(map[string]any, len(content))
+	for name, v := range content {
+		switch {
+		case v.String != nil:
+			out[name] = string(*v.String)
+		case v.Integer != nil:
+			out[name] = int64(*v.Integer)
+		case v.Number != nil:
+			out[name] = float64(*v.Number)
+		case v.Boolean != nil:
+			out[name] = bool(*v.Boolean)
+		case v.StringArray != nil:
+			out[name] = []string(*v.StringArray)
+		}
+	}
+	return out
 }

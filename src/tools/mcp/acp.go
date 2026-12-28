@@ -27,7 +27,7 @@ type ACPCall struct {
 	// RequestID is unique among the calls to the server on a connection.
 	RequestID string
 	Method    string
-	Params    map[string]any
+	Params    map[string]jsontext.Value
 }
 
 // acpProtocolVersion is the one MCP revision the ACP transport carries. The
@@ -189,11 +189,11 @@ func idKey(id jsonrpc.ID) string { return fmt.Sprintf("%T:%v", id.Raw(), id.Raw(
 
 // innerParams decodes the params of an MCP request into the object
 // mcp/message carries. Positional params are not MCP.
-func innerParams(raw jsontext.Value) (map[string]any, error) {
+func innerParams(raw jsontext.Value) (map[string]jsontext.Value, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	var params map[string]any
+	var params map[string]jsontext.Value
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, fmt.Errorf("mcp: request params are not a JSON object: %w", err)
 	}

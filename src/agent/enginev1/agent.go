@@ -36,9 +36,8 @@ type Agent struct {
 	conn   *engine.Conn
 	client Client
 
-	mu          sync.Mutex
-	initialized bool
-	gate        Gate
+	mu   sync.Mutex
+	gate Gate
 }
 
 var _ acp.Agent = (*Agent)(nil)
@@ -87,21 +86,12 @@ func (a *Agent) Gate() Gate {
 	return a.gate
 }
 
-// ready reports a request that came before initialize or after the end.
-func (a *Agent) ready() error {
-	if err := a.conn.Ended(); err != nil {
-		return wireError(err)
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !a.initialized {
-		return acp.NewInvalidRequest(map[string]any{"error": "initialize must be called first"})
-	}
-	return nil
-}
+// ready reports a request that came after the end. The connection refuses one
+// that comes before initialize.
+func (a *Agent) ready() error { return wireError(a.conn.Ended()) }
 
-// stored reports a request that needs the session store and came before
-// initialize, or to a host without a store.
+// stored reports a request that needs the session store and came after the
+// end, or to a host without a store.
 func (a *Agent) stored(method string) error {
 	if !a.host.Stores() {
 		return acp.NewMethodNotFound(method)
@@ -137,7 +127,7 @@ func wireError(err error) error {
 	} else if !ok {
 		return err
 	}
-	data := harness.Meta(map[string]any{"error": err.Error()}, harness.Addition{Stop: &stopped.Stop})
+	data := map[string]any{"error": err.Error(), harness.Key: harness.Addition{Stop: &stopped.Stop}}
 	// The turn did not start: the request was refused, the agent did not
 	// fail.
 	if stopped.Stop.Kind == harness.StopDenied {

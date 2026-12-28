@@ -4,6 +4,8 @@ package telemetry
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -156,10 +158,11 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 // names as its parent. ACP reserves the root _meta keys traceparent and
 // tracestate for W3C trace context. Without a valid traceparent, ctx is
 // returned unchanged.
-func WithRemoteParent(ctx context.Context, meta map[string]any) context.Context {
+func WithRemoteParent(ctx context.Context, meta map[string]jsontext.Value) context.Context {
 	carrier := propagation.MapCarrier{}
 	for _, key := range (propagation.TraceContext{}).Fields() {
-		if value, ok := meta[key].(string); ok {
+		var value string
+		if json.Unmarshal(meta[key], &value) == nil {
 			carrier[key] = value
 		}
 	}

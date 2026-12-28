@@ -2,7 +2,8 @@ package enginev1
 
 import (
 	"context"
-	"encoding/json/v2"
+	"encoding/json/jsontext"
+	"fmt"
 	"strings"
 	"time"
 
@@ -40,11 +41,11 @@ func (a *Agent) created(opened engine.Opened) acp.NewSessionResponse {
 	}
 }
 
-func repairMeta(bytes int64) map[string]any {
+func repairMeta(bytes int64) acp.Meta {
 	if bytes == 0 {
 		return nil
 	}
-	return map[string]any{harness.Key: map[string]any{"repair": map[string]any{"setAsideBytes": bytes}}}
+	return acp.Meta{harness.Key: jsontext.Value(fmt.Sprintf(`{"repair":{"setAsideBytes":%d}}`, bytes))}
 }
 
 // LoadSession brings a stored session into this process and replays its
@@ -92,34 +93,19 @@ func (a *Agent) attach(ctx context.Context, id acp.SessionId, o opening, replay 
 
 // UnstableForkSession copies a session's stored history into an independent
 // session and attaches the new session to this connection.
-func (a *Agent) UnstableForkSession(ctx context.Context, request acp.UnstableForkSessionRequest) (acp.UnstableForkSessionResponse, error) {
-	var response acp.UnstableForkSessionResponse
-	// The generator emits stable and unstable copies of these nested
-	// types. Convert using the protocol representation, not unsafe casts.
-	var p acp.LoadSessionRequest
-	if err := wireCopy(request, &p); err != nil {
-		return response, err
-	}
+func (a *Agent) UnstableForkSession(ctx context.Context, p acp.UnstableForkSessionRequest) (acp.UnstableForkSessionResponse, error) {
 	if err := a.stored("session/fork"); err != nil {
-		return response, err
+		return acp.UnstableForkSessionResponse{}, err
 	}
 	r, err := openRequest(opening{cwd: p.Cwd, dirs: p.AdditionalDirectories, servers: p.McpServers, prompt: p.SystemPrompt, meta: p.Meta})
 	if err != nil {
-		return response, err
+		return acp.UnstableForkSessionResponse{}, err
 	}
 	opened, err := a.conn.Fork(ctx, event.SessionID(p.SessionId), r)
 	if err != nil {
-		return response, wireError(err)
+		return acp.UnstableForkSessionResponse{}, wireError(err)
 	}
-	return response, wireCopy(a.created(opened), &response)
-}
-
-func wireCopy(from, to any) error {
-	encoded, err := json.Marshal(from)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(encoded, to)
+	return acp.UnstableForkSessionResponse(a.created(opened)), nil
 }
 
 // CloseSession cancels the session's turn, waits for it to stop and forgets

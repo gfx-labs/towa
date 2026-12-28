@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"maps"
 
 	"github.com/gfx-labs/towa/src/agent/loop"
@@ -55,7 +56,7 @@ func (c *Conn) Options(ctx context.Context, cwd string, dirs []string, stored *e
 // request's _meta.towa, the request's options. After each step the
 // options whose choices follow other values are aligned, so a model chosen
 // in a step gives the effort choices of the next.
-func (c *Conn) startValues(meta map[string]any, initial []OptionValue, stored map[string]Value) (map[string]Value, []func(*loop.Turn), error) {
+func (c *Conn) startValues(meta map[string]jsontext.Value, initial []OptionValue, stored map[string]Value) (map[string]Value, []func(*loop.Turn), error) {
 	registry := c.host.registry()
 	values := registry.Defaults()
 	maps.Copy(values, stored)

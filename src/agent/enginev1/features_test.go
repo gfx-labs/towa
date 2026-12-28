@@ -515,7 +515,7 @@ func TestStatusOptionsAndTitle(t *testing.T) {
 		require.Empty(t, others) // neither method sends anything
 		require.JSONEq(t, `{"status":"open"}`, string(got[`1`].Result))
 		require.Equal(t, acp.NewResourceNotFound(nil).Code, got[`2`].Error.Code)
-		require.Equal(t, map[string]any{"sessionId": "nope"}, got[`2`].Error.Data)
+		require.JSONEq(t, `{"sessionId":"nope"}`, string(got[`2`].Error.Data))
 		var options acp.SessionOptionsResponse
 		require.NoError(t, json.Unmarshal(got[`3`].Result, &options))
 		require.Equal(t, acp.SessionModeId("ask"), options.Modes.CurrentModeId)

@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"math"
@@ -28,37 +30,33 @@ type Fork struct {
 
 // TakeFork applies fork-only overrides to defaults and removes them from the
 // metadata passed to the ordinary session override registry.
-func TakeFork(meta map[string]any, defaults config.Fork) (Fork, map[string]any, error) {
+func TakeFork(meta map[string]jsontext.Value, defaults config.Fork) (Fork, map[string]jsontext.Value, error) {
 	out := Fork{Fork: defaults}
-	towa, ok := meta[Key].(map[string]any)
-	if !ok {
-		// The session override parser validates the envelope.
-		return out, meta, nil
-	}
+	towa, _, err := Values(meta)
 	raw, ok := towa[forkKey]
-	if !ok {
-		return out, meta, nil
+	if err != nil || !ok {
+		// The session override parser reports a bad envelope.
+		return out, meta, nil //nolint:nilerr // See above.
 	}
 	at := "_meta." + Key + "." + forkKey
-	fork, ok := raw.(map[string]any)
-	if !ok {
-		return Fork{}, nil, fmt.Errorf("%s is not an object", at)
+	fork, err := object(raw)
+	if err != nil {
+		return Fork{}, nil, fmt.Errorf("%s %w", at, err)
 	}
 	for key, value := range fork {
 		switch key {
 		case "prompt":
-			out.Prompt, ok = value.(string)
-			if !ok {
+			if value.Kind() != '"' || json.Unmarshal(value, &out.Prompt) != nil {
 				return Fork{}, nil, fmt.Errorf("%s.prompt is not a string", at)
 			}
 		case "readOnly":
-			out.ReadOnly, ok = value.(bool)
-			if !ok {
+			if k := value.Kind(); k != 't' && k != 'f' {
 				return Fork{}, nil, fmt.Errorf("%s.readOnly is not a boolean", at)
 			}
+			out.ReadOnly = value.Kind() == 't'
 		case "dropTurns":
-			n, ok := value.(float64)
-			if !ok || n < 1 || n != math.Trunc(n) || n > math.MaxInt {
+			var n float64
+			if value.Kind() != '0' || json.Unmarshal(value, &n) != nil || n < 1 || n != math.Trunc(n) || n > math.MaxInt {
 				return Fork{}, nil, fmt.Errorf("%s.dropTurns is not a positive whole number", at)
 			}
 			out.DropTurns = int(n)
@@ -66,8 +64,12 @@ func TakeFork(meta map[string]any, defaults config.Fork) (Fork, map[string]any, 
 			return Fork{}, nil, fmt.Errorf("%s.%s is not a fork setting", at, key)
 		}
 	}
-	meta, towa = maps.Clone(meta), maps.Clone(towa)
 	delete(towa, forkKey)
-	meta[Key] = towa
+	rest, err := json.Marshal(towa)
+	if err != nil {
+		return Fork{}, nil, err
+	}
+	meta = maps.Clone(meta)
+	meta[Key] = rest
 	return out, meta, nil
 }

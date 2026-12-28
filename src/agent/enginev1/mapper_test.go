@@ -73,8 +73,8 @@ func TestRuntimeMapperReplaysForkedSourceHistory(t *testing.T) {
 				require.Empty(t, usages)
 			} else {
 				require.Len(t, usages, 1)
-				require.Equal(t, 10, usages[0].Used)
-				require.Equal(t, 200, usages[0].Size)
+				require.EqualValues(t, 10, usages[0].Used)
+				require.EqualValues(t, 200, usages[0].Size)
 			}
 			commandNotification(t, w, id)
 			require.Equal(t, int32(3), opened.Load(), "new, fork and load each prepare once, replay does not reopen")

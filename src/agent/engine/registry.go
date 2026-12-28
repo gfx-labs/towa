@@ -303,14 +303,10 @@ func (r *Registry) Align(values map[string]Value) {
 // ApplyMeta applies the overrides in a request's _meta to values and returns
 // the changes they make to each turn. Other keys of _meta belong to other
 // parties and are left alone.
-func (r *Registry) ApplyMeta(meta map[string]any, values map[string]Value) ([]func(*loop.Turn), error) {
-	raw, ok := meta[harness.Key]
-	if !ok {
-		return nil, nil
-	}
-	sent, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("_meta.%s is not an object", harness.Key)
+func (r *Registry) ApplyMeta(meta map[string]jsontext.Value, values map[string]Value) ([]func(*loop.Turn), error) {
+	sent, _, err := harness.Values(meta)
+	if err != nil {
+		return nil, err
 	}
 	var perTurn []func(*loop.Turn)
 	// In registration order, so that the outcome does not depend on the
@@ -321,11 +317,7 @@ func (r *Registry) ApplyMeta(meta map[string]any, values map[string]Value) ([]fu
 			continue
 		}
 		at := "_meta." + harness.Key + "." + o.Key
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", at, err)
-		}
-		effect, err := o.Parse(encoded)
+		effect, err := o.Parse(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", at, err)
 		}
