@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.16.0](https://github.com/gfx-labs/towa/compare/v0.15.0...v0.16.0) (2026-12-28)
+
+
+### Features
+
+* background work goes on while the client sends the next prompt ([98f6f07](https://github.com/gfx-labs/towa/commit/98f6f079a722f9f2a62940dc3988e0d2f0a9dd97))
+* **subagent:** background subagents and messages between parent and child ([83370ad](https://github.com/gfx-labs/towa/commit/83370ad3f9ca2c4f2ed9f6e938e97ecebcaec5f4))
+
+
+### Bug fixes
+
+* a permission request carries the call's arguments as JSON ([3037994](https://github.com/gfx-labs/towa/commit/3037994b8f5ba0e3c25b237bc52a77daec67c39e))
+* **subagent:** keep the parent session's model when a subagent falls back ([3f753bf](https://github.com/gfx-labs/towa/commit/3f753bf8bae3624f98205d817c58467f5f038bfc))
+* **subagent:** run the subagent calls of one response at the same time ([ddf19ab](https://github.com/gfx-labs/towa/commit/ddf19ab29e2e002bb776ffb4d07be89013f3d293))
+
 ## [0.15.0](https://github.com/gfx-labs/towa/compare/v0.14.1...v0.15.0) (2026-12-18)
 
 
