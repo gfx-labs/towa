@@ -48,11 +48,11 @@ func TestMain(m *testing.M) {
 	}
 	options := agentOptions(storedTurn(st))
 	options.Store = st
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	if err != nil {
 		panic(err)
 	}
-	agent := host.NewAgent()
+	agent := enginev1.NewAgent(host)
 	conn := acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin, nil)
 	agent.SetClient(conn)
 	if err := conn.Serve(context.Background()); err != nil {
@@ -68,8 +68,8 @@ func opens(turn engine.TurnFunc) func(context.Context, loop.Turn) (engine.Runtim
 	}
 }
 
-func agentOptions(turn engine.TurnFunc) enginev1.Options {
-	return enginev1.Options{
+func agentOptions(turn engine.TurnFunc) engine.Options {
+	return engine.Options{
 		Version: "test",
 		Open:    opens(turn),
 		Logger:  slog.New(slog.DiscardHandler),
@@ -136,11 +136,11 @@ func storedTurn(st store.Store) engine.TurnFunc {
 
 // pod is one agent over the store in root, with its own store value, as a
 // process of its own would have.
-func pod(t *testing.T, root string, adjust func(*enginev1.Options)) *acptest.Wire {
+func pod(t *testing.T, root string, adjust func(*engine.Options)) *acptest.Wire {
 	t.Helper()
 	st, err := dir.New(dir.Options{Root: root, Compression: dir.CompressionZstd})
 	require.NoError(t, err)
-	return serveWith(t, storedTurn(st), func(o *enginev1.Options) {
+	return serveWith(t, storedTurn(st), func(o *engine.Options) {
 		o.Store = st
 		if adjust != nil {
 			adjust(o)
@@ -316,7 +316,7 @@ func TestResumeTitleASavedSessionAndListInPages(t *testing.T) {
 		first.Await(closeID)
 	}
 
-	next := pod(t, root, func(o *enginev1.Options) { o.Session.ListPageSize = 2 })
+	next := pod(t, root, func(o *engine.Options) { o.Session.ListPageSize = 2 })
 	// A session in the store and not in memory can be titled.
 	next.Send(initialize, request(`1`, "session/set_title", `{"sessionId":"`+ids[1]+`","title":" Second "}`))
 	got, others := next.Await(`"init"`, `1`)

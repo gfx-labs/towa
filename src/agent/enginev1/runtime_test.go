@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/store/dir"
 )
@@ -45,7 +44,7 @@ func TestSessionOwnsRuntimeUntilItsTurnStops(t *testing.T) {
 					Close: func(context.Context) error { record("close"); return nil },
 				}, nil
 			}
-			host, err := enginev1.NewHost(options)
+			host, err := engine.NewHost(options)
 			require.NoError(t, err)
 			first, served := connect(t, host)
 			id := start(t, first)
@@ -113,7 +112,7 @@ func TestRuntimeOpenFailureClosesPartialResource(t *testing.T) {
 				}
 				return runtime, errors.New("resource acquisition failed")
 			}
-			host, err := enginev1.NewHost(options)
+			host, err := engine.NewHost(options)
 			require.NoError(t, err)
 			w, _ := connect(t, host)
 			w.Send(initialize, newSession)
@@ -134,7 +133,7 @@ func TestHostCloseCancelsRuntimeAcquisition(t *testing.T) {
 		<-ctx.Done()
 		return engine.Runtime{Close: func(context.Context) error { close(closed); return nil }}, ctx.Err()
 	}
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
 	w, _ := connect(t, host)
 	w.Send(initialize)
@@ -163,7 +162,7 @@ func TestSessionWithFailedRuntimeCloseCanBeLoadedAgain(t *testing.T) {
 			options.Open = func(context.Context, loop.Turn) (engine.Runtime, error) {
 				return engine.Runtime{Turn: endsTurn, Close: func(context.Context) error { return failed }}, nil
 			}
-			host, err := enginev1.NewHost(options)
+			host, err := engine.NewHost(options)
 			require.NoError(t, err)
 			first, served := connect(t, host)
 			id := start(t, first)

@@ -2,220 +2,148 @@ package engine
 
 import (
 	"context"
-	"errors"
-	"log/slog"
+	"io"
+	"maps"
 	"sync"
 
 	"github.com/gfx-labs/towa/src/agent/loop"
+	"github.com/gfx-labs/towa/src/config"
+	"github.com/gfx-labs/towa/src/prompt/agentctx"
+	"github.com/gfx-labs/towa/src/store"
+	"github.com/gfx-labs/towa/src/tools/mcp"
 	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
-// ErrClosed is a message to a session that is closed.
-var ErrClosed = errors.New("engine: the session is closed")
-
-// Session runs the turns of one conversation, one at a time.
-//
-// Messages and cancels come from handlers that run concurrently, so they can
-// reach the session in any order. Each has an arrival number, the order in
-// which the client sent them, and the numbers decide the outcome: a cancel or
-// a message cancels every message that arrived before it.
+// Session is one conversation, live on one connection. A connection that
+// takes the session over gets a new Session made from the store.
 type Session struct {
-	logger  *slog.Logger
-	runtime Runtime
-	stop    context.CancelFunc
+	// conn is the connection the session is live on.
+	conn  *Conn
+	turns *queue
+	id    event.SessionID
+	cwd   string
+	// What the request that opened the session asked for. None of it changes
+	// afterwards.
+	dirs         []string
+	systemPrompt *agentctx.SystemPrompt
+	mcpServers   []mcp.Server
+	fork         *config.Fork
+	// perTurn are the changes the session's _meta overrides make to each
+	// turn.
+	perTurn    []func(*loop.Turn)
+	overrides  map[string]any
+	finishOpen func()
 
-	// slot holds a token while a message is being answered.
-	slot chan struct{}
+	// setMu orders changes to config options with the updates about them.
+	setMu sync.Mutex
 
 	mu sync.Mutex
-	// cancelBefore is the highest arrival of a cancel or message seen so
-	// far. A message that arrived before it is cancelled.
-	cancelBefore uint64
-	// answers holds the cancel function of each message that is being
-	// answered or waits to be, by arrival.
-	answers map[uint64]context.CancelCauseFunc
-	closed  bool
-
-	closeOnce sync.Once
-	closeDone chan struct{}
-	closeErr  error
+	// values holds the value of every config option, the mode among them.
+	values map[string]Value
+	title  string
+	// allowed are the tools the client allowed for the rest of the session.
+	allowed map[string]bool
+	// announced is set once the client has been sent the commands.
+	announced       bool
+	announcePending bool
+	// meta is the session as the store last had it. It is the zero value
+	// without a store.
+	meta store.Meta
+	// lease keeps other processes from opening the session while this one
+	// has it. Close drops it once the turn and runtime have stopped. Nil
+	// without a store.
+	lease io.Closer
 }
 
-// NewSession returns a session that Attach gives its runtime. The logger
-// names the session.
-func NewSession(logger *slog.Logger) *Session {
+func (c *Conn) newSession(id event.SessionID, r Request) *Session {
 	return &Session{
-		logger: logger, slot: make(chan struct{}, 1), answers: map[uint64]context.CancelCauseFunc{}, closeDone: make(chan struct{}),
+		conn: c, id: id, cwd: r.Cwd, dirs: r.Dirs, systemPrompt: r.SystemPrompt, mcpServers: r.MCPServers,
+		turns: newQueue(c.host.logger.With("session", id)), allowed: map[string]bool{},
 	}
 }
 
-// Attach gives the session its runtime and what ends the context the
-// runtime was opened with. It is called once, before the first message.
-func (s *Session) Attach(runtime Runtime, stop context.CancelFunc) { s.runtime, s.stop = runtime, stop }
+// ID is the session's id.
+func (s *Session) ID() event.SessionID { return s.id }
 
-// Runtime is what Attach gave the session.
-func (s *Session) Runtime() Runtime { return s.runtime }
-
-// Message is something the client asks the session to answer.
-type Message struct {
-	// Turn returns a turn with the session's settings as they are when it
-	// is called, and the message's prompt. It is called before every turn
-	// that answers the message.
-	Turn func() loop.Turn
-	// Command answers the message in place of a turn, given the turn it
-	// would have been. Nil runs the turn.
-	Command func(ctx context.Context, turn loop.Turn) (loop.Result, error)
+// Settings returns the session's config options with their values.
+func (s *Session) Settings() Settings {
+	return Settings{Registry: s.conn.host.registry(), Values: s.options()}
 }
 
-// Answer answers a message, once the answers to earlier ones have stopped:
-// it runs a turn, and then the turns that background work starts. It returns
-// when nothing is left to do for the message, with how the last turn ended.
-// That is the cancelled stop reason when a later cancel supersedes it or ctx
-// ends. A later message does the same to a turn that runs, while background
-// work goes on and is left to that message.
-func (s *Session) Answer(ctx context.Context, arrival uint64, m Message) (loop.Result, error) {
-	cancelled := loop.Result{StopReason: event.StopReasonCancelled}
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-
-	s.mu.Lock()
-	switch {
-	case s.closed:
-		s.mu.Unlock()
-		return loop.Result{}, ErrClosed
-	case arrival < s.cancelBefore:
-		s.mu.Unlock()
-		return cancelled, nil
-	}
-	s.cancelBefore = arrival
-	// Every message still here arrived earlier: a later one would have
-	// raised cancelBefore above this arrival.
-	for _, cancelEarlier := range s.answers {
-		cancelEarlier(loop.ErrNextPrompt)
-	}
-	s.answers[arrival] = cancel
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.answers, arrival)
-		s.mu.Unlock()
-	}()
-
-	select {
-	case s.slot <- struct{}{}:
-	case <-ctx.Done():
-		return cancelled, nil
-	}
-	defer func() { <-s.slot }()
-	// The select can take the slot although ctx has ended.
-	if ctx.Err() != nil {
-		return cancelled, nil
-	}
-
-	result, err := s.answer(ctx, m)
-	if err != nil && ctx.Err() != nil {
-		// A cancelled model request or tool surfaces as an error. It is kept
-		// here in case it was not the cancellation's.
-		s.logger.DebugContext(ctx, "cancelled turn returned an error", "err", err)
-		return cancelled, nil
-	}
-	return result, err
-}
-
-func (s *Session) answer(ctx context.Context, m Message) (loop.Result, error) {
-	run := s.runtime.Turn
-	if m.Command != nil {
-		run = m.Command
-	}
-	result, err := run(ctx, m.Turn())
-	if err != nil {
-		return result, err
-	}
-	return s.runtime.follow(ctx, result, m.Turn)
-}
-
-// Cancel cancels the messages that arrived before arrival, including ones
-// whose handler has not reached Answer yet, and the background work. The
-// work is stopped here and not only by the turn: a message that was
-// superseded leaves it to the next one, which the cancel may keep from
-// running.
-func (s *Session) Cancel(arrival uint64) {
-	s.mu.Lock()
-	latest := arrival > s.cancelBefore
-	if latest {
-		s.cancelBefore = arrival
-	}
-	for n, cancelAnswer := range s.answers {
-		if n < arrival {
-			cancelAnswer(nil)
-		}
-	}
-	s.mu.Unlock()
-	if latest && s.runtime.Jobs != nil {
-		s.runtime.Jobs.Cancel()
-	}
-}
-
-// CancelOne cancels the message with the given arrival, as a Cancel for it
-// alone would.
-func (s *Session) CancelOne(arrival uint64) {
+// option returns the value of a config option.
+func (s *Session) option(id string) (Value, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if cancelAnswer := s.answers[arrival]; cancelAnswer != nil {
-		cancelAnswer(nil)
-	}
+	v, ok := s.values[id]
+	return v, ok
 }
 
-// Closed reports whether BeginClose was called.
-func (s *Session) Closed() bool {
+// options returns a copy of the value of every config option.
+func (s *Session) options() map[string]Value {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.closed
+	return maps.Clone(s.values)
 }
 
-// BeginClose cancels every message and closes the runtime once the running
-// turn has stopped, then calls release. It does not wait for them. It keeps
-// the slot, so nothing runs in a closed session. Only the first call counts.
-func (s *Session) BeginClose(ctx context.Context, release func() error) {
-	s.closeOnce.Do(func() {
-		s.mu.Lock()
-		s.closed = true
-		for _, cancelAnswer := range s.answers {
-			cancelAnswer(nil)
+// close cancels every prompt and returns once the running turn has stopped.
+// It keeps the slot, so nothing runs in a closed session.
+func (s *Session) close(ctx context.Context) error {
+	s.beginClose(ctx)
+	return s.turns.waitClosed(ctx)
+}
+
+func (s *Session) beginClose(ctx context.Context) {
+	s.turns.beginClose(ctx, func() error {
+		// Setters that already passed lookup finish before a new owner
+		// reads metadata. Later setters see the session closed.
+		s.setMu.Lock()
+		defer s.setMu.Unlock()
+		if s.lease == nil {
+			return nil
 		}
-		s.mu.Unlock()
-		if s.stop != nil {
-			s.stop()
-		}
-		// Finish cleanup even if the caller stops waiting for it.
-		go func() {
-			s.slot <- struct{}{}
-			if s.runtime.Close != nil {
-				s.closeErr = s.runtime.Close(context.WithoutCancel(ctx))
-			}
-			s.closeErr = errors.Join(s.closeErr, release())
-			close(s.closeDone)
-		}()
+		return s.lease.Close()
 	})
 }
 
-// WaitClosed waits until what BeginClose started is done.
-func (s *Session) WaitClosed(ctx context.Context) error {
-	select {
-	case <-s.closeDone:
-		return s.closeErr
-	case <-ctx.Done():
-		return context.Cause(ctx)
+// announceAfterResponse has the client told the commands once the request
+// that opens the session is answered: before that the client does not know
+// the session.
+func (s *Session) announceAfterResponse(ctx context.Context) {
+	pending := func(on bool) {
+		s.mu.Lock()
+		s.announcePending = on
+		s.mu.Unlock()
 	}
+	pending(true)
+	if s.conn.client.AfterResponse(ctx, func() {
+		if s.conn.host.lookup(s.id) != s {
+			return
+		}
+		pending(false)
+		if err := s.announce(ctx); err != nil {
+			s.conn.host.logger.WarnContext(ctx, "announcing session commands after response", "session", s.id, "err", err)
+		}
+	}) {
+		return
+	}
+	// Without a request to follow, the client is told at its first request
+	// of the session. No goroutine guesses when the response was sent.
+	pending(false)
 }
 
-// Finished reports that closing has completed, with or without an error.
-// Until then the session is still draining.
-func (s *Session) Finished() bool {
-	select {
-	case <-s.closeDone:
-		return true
-	default:
-		return false
+// announce tells the client the session's commands once. A pending creation
+// response owns the announcement until its callback runs.
+func (s *Session) announce(ctx context.Context) error {
+	s.mu.Lock()
+	if s.announcePending {
+		s.mu.Unlock()
+		return nil
 	}
+	done := s.announced
+	s.announced = true
+	s.mu.Unlock()
+	if done {
+		return nil
+	}
+	return s.conn.client.Commands(ctx, s.id, s.conn.host.registry().Commands())
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/cli/listen"
 	"github.com/gfx-labs/towa/src/config"
@@ -22,7 +23,7 @@ import (
 // never inferred from h or from global file descriptors. With nil, the caller
 // must ensure stdio writes unblock on cancellation. A blocked stdio reader
 // can outlive ACP Serve until the reader ends or the process exits.
-func serveListeners(ctx context.Context, cfg config.Listen, host *enginev1.Host, h Host, logger *slog.Logger, closeStdio func() error) (result error) {
+func serveListeners(ctx context.Context, cfg config.Listen, host *engine.Host, h Host, logger *slog.Logger, closeStdio func() error) (result error) {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func serveListeners(ctx context.Context, cfg config.Listen, host *enginev1.Host,
 		}
 		go func() {
 			socketsDone <- listeners.Serve(ctx, func(ctx context.Context, conn net.Conn) error {
-				return host.ServeConn(ctx, conn)
+				return enginev1.ServeConn(ctx, host, conn)
 			})
 		}()
 	}
@@ -71,7 +72,7 @@ func serveListeners(ctx context.Context, cfg config.Listen, host *enginev1.Host,
 		stdioDone = make(chan error, 1)
 		pending++
 		logger.InfoContext(ctx, "serving ACP on stdio")
-		go func() { stdioDone <- host.ServeConn(ctx, stdioStream{Reader: h.Stdin, Writer: h.Stdout}) }()
+		go func() { stdioDone <- enginev1.ServeConn(ctx, host, stdioStream{Reader: h.Stdin, Writer: h.Stdout}) }()
 	}
 
 	stopping := ctx.Done()

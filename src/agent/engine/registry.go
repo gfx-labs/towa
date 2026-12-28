@@ -67,7 +67,7 @@ type ConfigOption struct {
 	// be used. It may be nil.
 	Validate func(value Value) error
 	// Apply writes the session's value into each turn before it runs. It is
-	// nil for an option the session package acts on itself.
+	// nil for an option the engine acts on itself.
 	Apply func(turn *loop.Turn, value Value)
 }
 

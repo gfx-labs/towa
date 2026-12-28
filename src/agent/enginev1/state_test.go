@@ -10,14 +10,13 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/transcript/event"
 )
 
 func TestStoredSessionRetainsTurnSettings(t *testing.T) {
 	root := t.TempDir()
-	adjust := func(o *enginev1.Options) {
+	adjust := func(o *engine.Options) {
 		o.Supports.ContextOverrides = true
 		o.Supports.SystemPrompt = true
 		o.Registry = &engine.Registry{}
@@ -37,7 +36,7 @@ func TestStoredSessionRetainsTurnSettings(t *testing.T) {
 
 	// A separate agent opens the same store. Neither the initial _meta nor
 	// the system prompt is repeated in its load request.
-	next := pod(t, root, func(o *enginev1.Options) {
+	next := pod(t, root, func(o *engine.Options) {
 		adjust(o)
 		o.Open = opens(func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			require.Equal(t, []string{"notes.md"}, turn.ContextFiles)

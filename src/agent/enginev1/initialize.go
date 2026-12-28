@@ -5,40 +5,41 @@ import (
 	"slices"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/harness"
 )
 
 // Initialize records what the client supports and answers with the protocol
 // version and the agent's capabilities.
 func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
-	a.liveMu.Lock()
-	ended := a.ended || a.ending
-	a.liveMu.Unlock()
-	if ended {
-		return acp.InitializeResponse{}, acp.NewInvalidRequest(map[string]any{"error": "connection or host has ended"})
+	if err := a.conn.Ended(); err != nil {
+		return acp.InitializeResponse{}, wireError(err)
 	}
 	a.mu.Lock()
 	a.initialized = true
 	a.gate = NewGate(p.ClientCapabilities)
 	a.mu.Unlock()
 
+	supports := a.host.Supports()
 	sessions := acp.SessionCapabilities{
 		Close:   &acp.SessionCloseCapabilities{},
 		Options: &acp.SessionOptionsCapabilities{},
 		Status:  &acp.SessionStatusCapabilities{},
 		Title:   &acp.SessionTitleCapabilities{},
 	}
-	if a.supports.AdditionalDirectories {
+	if supports.AdditionalDirectories {
 		sessions.AdditionalDirectories = &acp.SessionAdditionalDirectoriesCapabilities{}
 	}
-	if a.supports.SystemPrompt {
+	if supports.SystemPrompt {
 		sessions.SystemPrompt = &acp.SessionSystemPromptCapabilities{
 			// Append is implied.
 			Mode: &acp.SessionSystemPromptModeCapabilities{Override: &acp.SessionSystemPromptOverrideCapabilities{}},
 		}
 	}
-	capabilities := acp.AgentCapabilities{SessionCapabilities: sessions, PromptCapabilities: a.supports.Prompt}
-	if a.store != nil {
+	capabilities := acp.AgentCapabilities{SessionCapabilities: sessions, PromptCapabilities: acp.PromptCapabilities{
+		Image: supports.Prompt.Image, Audio: supports.Prompt.Audio, EmbeddedContext: supports.Prompt.EmbeddedContext,
+	}}
+	if a.host.Stores() {
 		capabilities.LoadSession = true
 		capabilities.SessionCapabilities.Resume = &acp.SessionResumeCapabilities{}
 		capabilities.SessionCapabilities.List = &acp.SessionListCapabilities{}
@@ -48,14 +49,14 @@ func (a *Agent) Initialize(_ context.Context, p acp.InitializeRequest) (acp.Init
 		}
 		capabilities.SessionCapabilities.Archive = &acp.SessionArchiveCapabilities{}
 	}
-	if mcp := a.supports.MCP; mcp != nil {
-		capabilities.McpCapabilities = acp.McpCapabilities{Http: mcp.Http, Sse: mcp.Sse, Acp: mcp.Acp}
+	if mcp := supports.MCP; mcp != nil {
+		capabilities.McpCapabilities = acp.McpCapabilities{Http: mcp.HTTP, Sse: mcp.SSE, Acp: mcp.ACP}
 	}
 	return acp.InitializeResponse{
 		// The only version there is to offer: the client's own when it asked
 		// for it, and otherwise the latest this agent supports.
 		ProtocolVersion:   acp.ProtocolVersionNumber,
-		AgentInfo:         &acp.Implementation{Name: "towa", Version: a.version},
+		AgentInfo:         &acp.Implementation{Name: "towa", Version: a.host.Version()},
 		AgentCapabilities: capabilities,
 		AuthMethods:       a.authMethods(p.ClientCapabilities),
 	}, nil
@@ -68,9 +69,12 @@ func (a *Agent) authMethods(client acp.ClientCapabilities) []acp.AuthMethod {
 	if _, legacy := client.Meta["terminal-auth"]; !client.Auth.Terminal && !legacy {
 		return nil
 	}
-	methods := make([]acp.AuthMethod, len(a.supports.TerminalAuth))
-	for i := range a.supports.TerminalAuth {
-		methods[i] = acp.AuthMethod{Terminal: &a.supports.TerminalAuth[i].Method}
+	logins := a.host.Supports().Logins
+	methods := make([]acp.AuthMethod, len(logins))
+	for i, l := range logins {
+		methods[i] = acp.AuthMethod{Terminal: &acp.AuthMethodTerminalInline{
+			Id: acp.AuthMethodId(l.ID), Name: l.Name, Description: optional(l.Description), Args: l.Args,
+		}}
 	}
 	return methods
 }
@@ -78,12 +82,13 @@ func (a *Agent) authMethods(client acp.ClientCapabilities) []acp.AuthMethod {
 // Authenticate checks that a terminal method's login was run. The client
 // runs the login itself, and some clients then call authenticate with its id.
 func (a *Agent) Authenticate(_ context.Context, p acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
-	i := slices.IndexFunc(a.supports.TerminalAuth, func(l TerminalLogin) bool { return l.Method.Id == p.MethodId })
+	supports := a.host.Supports()
+	i := slices.IndexFunc(supports.Logins, func(l engine.TerminalLogin) bool { return l.ID == string(p.MethodId) })
 	if i < 0 {
 		return acp.AuthenticateResponse{}, acp.NewInvalidParams(map[string]any{"error": "unknown authentication method", "methodId": p.MethodId})
 	}
-	account := a.supports.TerminalAuth[i].Account
-	ok, err := a.supports.LoggedIn(account)
+	account := supports.Logins[i].Account
+	ok, err := supports.LoggedIn(account)
 	if err != nil {
 		return acp.AuthenticateResponse{}, acp.NewInternalError(map[string]any{"error": err.Error()})
 	}

@@ -10,7 +10,6 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/provider/models"
 	"github.com/gfx-labs/towa/src/transcript/event"
@@ -23,7 +22,7 @@ func TestModelIsChosenPerSessionAndSwitchedBetweenTurns(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			used <- turn.Model
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
+		}, func(o *engine.Options) {
 			o.Registry = &engine.Registry{}
 			require.NoError(t, engine.AddModels(o.Registry, configured, models.Unlisted{Configured: models.Metadata{ContextWindow: 1000, MaxOutputTokens: 100}}))
 		})
@@ -123,7 +122,7 @@ func TestATurnSwitchesTheSessionsModel(t *testing.T) {
 				}
 			}
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
+		}, func(o *engine.Options) {
 			o.Registry = &engine.Registry{}
 			require.NoError(t, engine.AddModels(o.Registry, configured, models.Unlisted{Configured: models.Metadata{ContextWindow: 1000, MaxOutputTokens: 100}}))
 		})
@@ -191,7 +190,7 @@ func TestReasoningEffortFollowsTheModel(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			efforts <- turn.Effort
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
+		}, func(o *engine.Options) {
 			o.Registry = &engine.Registry{}
 			require.NoError(t, engine.AddModels(o.Registry, configured, unlisted))
 		})

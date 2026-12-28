@@ -13,7 +13,6 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/go-acp/acptest"
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
@@ -289,12 +288,12 @@ func TestSessionNewFieldsReachTheTurn(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			turns <- turn
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
-			o.Supports = enginev1.Supports{
+		}, func(o *engine.Options) {
+			o.Supports = engine.Supports{
 				AdditionalDirectories: true,
 				SystemPrompt:          true,
 				ContextOverrides:      true,
-				MCP:                   &acp.McpCapabilities{Http: true},
+				MCP:                   &engine.MCPTransports{HTTP: true},
 			}
 			o.Registry = &engine.Registry{}
 			require.NoError(t, o.Registry.AddOverride(engine.Override{
@@ -384,7 +383,7 @@ func TestImageContentReachesTheTurnWhenTheProviderTakesIt(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			require.Equal(t, "image/png", turn.Prompt[0].Image.MimeType)
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) { o.Supports.Prompt.Image = true })
+		}, func(o *engine.Options) { o.Supports.Prompt.Image = true })
 		id := start(t, w)
 		w.Send(request(`1`, "session/prompt", `{"sessionId":"`+id+`","prompt":[{"type":"image","data":"","mimeType":"image/png"}]}`))
 		got, _ := w.Await(`1`)
@@ -399,7 +398,7 @@ func TestRegisteredConfigOptionIsListedSetAndAppliedToTheTurn(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			seen <- turn.Cwd
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
+		}, func(o *engine.Options) {
 			o.Session.Mode = config.SessionModeAsk
 			o.Registry = &engine.Registry{}
 			require.NoError(t, o.Registry.AddConfigOption(engine.ConfigOption{
@@ -440,7 +439,7 @@ func TestRegisteredConfigOptionIsListedSetAndAppliedToTheTurn(t *testing.T) {
 
 func TestBooleanConfigOptionForAClientThatAdvertisedIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		w := serveWith(t, endsTurn, func(o *enginev1.Options) {
+		w := serveWith(t, endsTurn, func(o *engine.Options) {
 			o.Registry = &engine.Registry{}
 			require.NoError(t, o.Registry.AddConfigOption(engine.ConfigOption{ID: "fast", Name: "Fast", Boolean: true}))
 		})
@@ -463,7 +462,7 @@ func TestSlashCommands(t *testing.T) {
 		w := serveWith(t, func(_ context.Context, turn loop.Turn) (loop.Result, error) {
 			toTurn <- turn.Prompt[0].Text
 			return loop.Result{StopReason: event.StopReasonEndTurn}, nil
-		}, func(o *enginev1.Options) {
+		}, func(o *engine.Options) {
 			o.Registry = &engine.Registry{}
 			// A command the turn handles itself is listed and passed on.
 			require.NoError(t, o.Registry.AddCommand(engine.Command{Name: "compact", Description: "Compact the conversation."}))
@@ -503,7 +502,7 @@ func TestSlashCommands(t *testing.T) {
 
 func TestStatusOptionsAndTitle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		w := serveWith(t, endsTurn, func(o *enginev1.Options) { o.Session.Mode = config.SessionModeAsk })
+		w := serveWith(t, endsTurn, func(o *engine.Options) { o.Session.Mode = config.SessionModeAsk })
 		id := start(t, w)
 
 		w.Send(
@@ -592,10 +591,9 @@ func TestDeniedPromptAnswersWithATypedStop(t *testing.T) {
 func TestTerminalAuth(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		loggedIn := map[string]bool{}
-		w := serveWith(t, endsTurn, func(o *enginev1.Options) {
-			o.Supports.TerminalAuth = []enginev1.TerminalLogin{{
-				Account: "claude",
-				Method:  acp.AuthMethodTerminalInline{Id: "login-claude", Name: "Log in", Args: []string{"login", "claude", "--account", "claude"}},
+		w := serveWith(t, endsTurn, func(o *engine.Options) {
+			o.Supports.Logins = []engine.TerminalLogin{{
+				Account: "claude", ID: "login-claude", Name: "Log in", Args: []string{"login", "claude", "--account", "claude"},
 			}}
 			o.Supports.LoggedIn = func(account string) (bool, error) { return loggedIn[account], nil }
 		})

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/tools/mcp"
 	"github.com/gfx-labs/towa/src/transcript/event"
@@ -27,8 +26,8 @@ func TestMCPServersReachTheClient(t *testing.T) {
 			err   error
 		}
 		outcomes := make(chan outcome, 4)
-		w := serveWith(t, nil, func(o *enginev1.Options) {
-			o.Supports.MCP = &acp.McpCapabilities{Acp: true}
+		w := serveWith(t, nil, func(o *engine.Options) {
+			o.Supports.MCP = &engine.MCPTransports{ACP: true}
 			o.Open = func(_ context.Context, base loop.Turn) (engine.Runtime, error) {
 				require.Equal(t, []mcp.Server{{Name: "app", Transport: mcp.TransportACP, ACPServerID: "s1"}}, base.McpServers)
 				require.True(t, base.Elicitation.Form)

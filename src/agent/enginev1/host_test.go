@@ -9,6 +9,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/go-acp/acptest"
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/store/dir"
@@ -21,14 +22,14 @@ type readWriter struct {
 
 // connect serves one more connection of the host and returns the client's
 // end of it and what ServeConn returned, once it has.
-func connect(t *testing.T, host *enginev1.Host) (*acptest.Wire, <-chan error) {
+func connect(t *testing.T, host *engine.Host) (*acptest.Wire, <-chan error) {
 	t.Helper()
 	w, in, out := acptest.New(t)
 	served := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		served <- host.ServeConn(context.Background(), readWriter{in, out})
+		served <- enginev1.ServeConn(context.Background(), host, readWriter{in, out})
 	}()
 	t.Cleanup(func() {
 		w.Close()
@@ -55,7 +56,7 @@ func TestSessionMovesBetweenConnectionsOfOneProcess(t *testing.T) {
 		return loop.Result{}, ctx.Err()
 	})
 	options.Store = st
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 

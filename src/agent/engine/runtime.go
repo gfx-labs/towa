@@ -1,8 +1,10 @@
-// Package engine runs a session without knowing the protocol its client
-// speaks. A message starts a turn, a turn ends when the model does, and the
-// background work it leaves behind starts turns of its own. The package that
-// serves a protocol decides what of this its client is shown, and when a
-// request of the client is answered.
+// Package engine has the sessions and runs them without knowing the protocol
+// their clients speak. A Host holds them, a Conn is what one client can do
+// with them, and a Client is how the engine reaches it. A message starts a
+// turn, a turn ends when the model does, and the background work it leaves
+// behind starts turns of its own. The package that serves a protocol decides
+// what of this its client is shown, and when a request of the client is
+// answered.
 package engine
 
 import (

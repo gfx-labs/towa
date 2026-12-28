@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	acp "github.com/gfx-labs/go-acp"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/harness"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
@@ -37,7 +37,7 @@ func TestForkAndArchiveStoredSession(t *testing.T) {
 	require.NoError(t, err)
 	options := agentOptions(storedTurn(st))
 	options.Store = st
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 	w, _ := connect(t, host)
@@ -138,7 +138,7 @@ func TestForkSettings(t *testing.T) {
 		return loop.Result{StopReason: event.StopReasonEndTurn}, nil
 	})
 	o.Store, o.Fork, o.Supports.SystemPrompt = st, loaded.Config.Fork, true
-	host, err := enginev1.NewHost(o)
+	host, err := engine.NewHost(o)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 	w, served := connect(t, host)
@@ -243,7 +243,7 @@ func TestForkDropsLastTurns(t *testing.T) {
 	require.NoError(t, err)
 	options := agentOptions(storedTurn(st))
 	options.Store = st
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, host.Close(context.Background())) })
 	w, _ := connect(t, host)

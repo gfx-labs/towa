@@ -19,7 +19,6 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/config/configtest"
@@ -58,11 +57,11 @@ func (l *transportLog) Handle(_ context.Context, record slog.Record) error {
 func (l *transportLog) WithAttrs([]slog.Attr) slog.Handler { return l }
 func (l *transportLog) WithGroup(string) slog.Handler      { return l }
 
-func transportHost(t *testing.T) *enginev1.Host {
+func transportHost(t *testing.T) *engine.Host {
 	t.Helper()
 	loaded, err := configtest.Load(config.Sources{})
 	require.NoError(t, err)
-	host, err := enginev1.NewHost(enginev1.Options{
+	host, err := engine.NewHost(engine.Options{
 		Version: "test", Session: loaded.Config.Session,
 		Open: func(context.Context, loop.Turn) (engine.Runtime, error) {
 			return engine.Runtime{Turn: func(context.Context, loop.Turn) (loop.Result, error) {

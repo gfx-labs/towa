@@ -9,11 +9,49 @@ import (
 	"strings"
 
 	acp "github.com/gfx-labs/go-acp"
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/config"
 	"github.com/gfx-labs/towa/src/prompt/agentctx"
 	"github.com/gfx-labs/towa/src/tools/mcp"
+	"github.com/gfx-labs/towa/src/transcript/event"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
+
+func invalid(format string, args ...any) *acp.RequestError {
+	return acp.NewInvalidParams(map[string]any{"error": fmt.Sprintf(format, args...)})
+}
+
+// opening is what the requests that open a session have in common.
+type opening struct {
+	cwd     string
+	dirs    []string
+	servers []acp.McpServer
+	prompt  *acp.SystemPrompt
+	options []acp.InitialSessionConfigOption
+	meta    map[string]any
+}
+
+// openRequest returns a request that opens a session as the engine takes it.
+func openRequest(o opening) (engine.Request, error) {
+	prompt, err := systemPrompt(o.prompt)
+	if err != nil {
+		return engine.Request{}, err
+	}
+	options := make([]engine.OptionValue, len(o.options))
+	for i, entry := range o.options {
+		switch {
+		case entry.Boolean != nil:
+			options[i] = engine.OptionValue{ID: string(entry.Boolean.ConfigId), Value: engine.Value{On: entry.Boolean.Value}, Boolean: true}
+		case entry.ValueId != nil:
+			options[i] = engine.OptionValue{ID: string(entry.ValueId.ConfigId), Value: engine.Value{ID: string(entry.ValueId.Value)}}
+		default:
+			return engine.Request{}, invalid("configOptions: an entry has no value")
+		}
+	}
+	return engine.Request{
+		Cwd: o.cwd, Dirs: o.dirs, SystemPrompt: prompt, MCPServers: mcpServers(o.servers), Options: options, Meta: o.meta,
+	}, nil
+}
 
 // systemPrompt checks a request's systemPrompt and returns what the prompt
 // builder takes. Only text can be used, and there has to be some.
@@ -71,9 +109,9 @@ func headers(list []acp.HttpHeader) map[string]string {
 	return out
 }
 
-// messageMCP sends one MCP request to a server the client provides.
-func (a *Agent) messageMCP(ctx context.Context, call mcp.ACPCall) (any, error) {
-	answer, err := a.client.UnstableMessageMcp(ctx, acp.UnstableMessageMcpRequest{
+// MessageMCP sends one MCP request to a server the client provides.
+func (p peer) MessageMCP(ctx context.Context, call mcp.ACPCall) (any, error) {
+	answer, err := p.client.UnstableMessageMcp(ctx, acp.UnstableMessageMcpRequest{
 		ServerId: acp.UnstableMcpServerAcpId(call.ServerID), RequestId: acp.UnstableMcpRequestId(call.RequestID),
 		Method: call.Method, Params: call.Params,
 	})
@@ -94,10 +132,10 @@ func (a *Agent) messageMCP(ctx context.Context, call mcp.ACPCall) (any, error) {
 	return nil, errors.New("the answer has neither a result nor an error")
 }
 
-// elicitation lets the session's MCP servers ask the user through the
+// Elicitation lets the session's MCP servers ask the user through the
 // client, in the modes the client advertised. Nil means it takes none.
-func (a *Agent) elicitation(s *session) *mcp.Elicitation {
-	caps := a.Gate().client.Elicitation
+func (p peer) Elicitation(session event.SessionID) *mcp.Elicitation {
+	id, caps := acp.SessionId(session), p.Gate().client.Elicitation
 	if caps == nil || caps.Form == nil && caps.Url == nil {
 		return nil
 	}
@@ -106,7 +144,7 @@ func (a *Agent) elicitation(s *session) *mcp.Elicitation {
 		Create: func(ctx context.Context, ask mcp.Ask) (mcp.Answer, error) {
 			var params acp.CreateElicitationRequest
 			if ask.URL != "" {
-				params.Url = &acp.CreateElicitationUrl{SessionId: s.id, Message: ask.Message, Url: ask.URL, ElicitationId: acp.ElicitationId(ask.ID)}
+				params.Url = &acp.CreateElicitationUrl{SessionId: id, Message: ask.Message, Url: ask.URL, ElicitationId: acp.ElicitationId(ask.ID)}
 			} else {
 				schema := acp.ElicitationSchema{Type: acp.ElicitationSchemaTypeObject, Properties: map[string]any{}}
 				if len(ask.Schema) != 0 {
@@ -114,9 +152,9 @@ func (a *Agent) elicitation(s *session) *mcp.Elicitation {
 						return mcp.Answer{}, fmt.Errorf("session: requestedSchema: %w", err)
 					}
 				}
-				params.Form = &acp.CreateElicitationForm{SessionId: s.id, Message: ask.Message, RequestedSchema: schema}
+				params.Form = &acp.CreateElicitationForm{SessionId: id, Message: ask.Message, RequestedSchema: schema}
 			}
-			answer, err := a.client.CreateElicitation(ctx, params)
+			answer, err := p.client.CreateElicitation(ctx, params)
 			switch {
 			case err != nil:
 				return mcp.Answer{}, err
@@ -130,7 +168,7 @@ func (a *Agent) elicitation(s *session) *mcp.Elicitation {
 			return mcp.Answer{}, errors.New("session: the client answered elicitation/create with an unknown action")
 		},
 		Complete: func(ctx context.Context, id string) error {
-			return a.client.CompleteElicitation(ctx, acp.CompleteElicitationNotification{ElicitationId: acp.ElicitationId(id)})
+			return p.client.CompleteElicitation(ctx, acp.CompleteElicitationNotification{ElicitationId: acp.ElicitationId(id)})
 		},
 	}
 }

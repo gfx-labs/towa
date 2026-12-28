@@ -18,9 +18,7 @@ import (
 
 	"github.com/alecthomas/kong"
 
-	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/auth"
 	"github.com/gfx-labs/towa/src/cli/hosts"
 	"github.com/gfx-labs/towa/src/config"
@@ -220,7 +218,7 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 	if err != nil {
 		return errors.Join(err, factory.Close())
 	}
-	host, err := enginev1.NewHost(enginev1.Options{
+	host, err := engine.NewHost(engine.Options{
 		Version:  version(),
 		Open:     factory.Open,
 		Logger:   tel.Logger,
@@ -230,13 +228,13 @@ func serveACP(ctx context.Context, loaded *config.Loaded, h Host, tel *telemetry
 		Fork:     loaded.Config.Fork,
 		Registry: registry,
 		Store:    factory.store,
-		Supports: enginev1.Supports{
+		Supports: engine.Supports{
 			AdditionalDirectories: true,
 			SystemPrompt:          true,
 			ContextOverrides:      true,
-			MCP:                   &acp.McpCapabilities{Http: true, Sse: true, Acp: true},
-			Prompt:                acp.PromptCapabilities{Image: true, EmbeddedContext: true},
-			TerminalAuth:          terminalLogins(loaded.Config.Models, loaded.Config.Accounts, auth.Flows()),
+			MCP:                   &engine.MCPTransports{HTTP: true, SSE: true, ACP: true},
+			Prompt:                engine.PromptContent{Image: true, EmbeddedContext: true},
+			Logins:                terminalLogins(loaded.Config.Models, loaded.Config.Accounts, auth.Flows()),
 			LoggedIn: func(account string) (bool, error) {
 				_, err := logins.Load(account)
 				if errors.Is(err, auth.ErrNotLoggedIn) {

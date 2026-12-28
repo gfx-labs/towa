@@ -18,11 +18,12 @@ linters:
             - pkg: "encoding/json$"
               desc: use encoding/json/v2 and encoding/json/jsontext
         protocol:
-          # Only the package that serves a protocol version, and the command
-          # that wires it, know that version's types.
+          # Only the package that serves a protocol version knows that
+          # version's types. The command's tests are clients of it.
           files:
             - "!**/src/agent/enginev1/**"
-            - "!**/src/cli/**"
+            - "!**/src/cli/*_test.go"
+            - "!**/src/cli/**/*_test.go"
           deny:
             - pkg: "github.com/gfx-labs/go-acp"
               desc: use src/transcript/event, which src/agent/enginev1 converts

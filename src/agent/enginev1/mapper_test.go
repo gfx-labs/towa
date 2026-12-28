@@ -12,7 +12,6 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"github.com/gfx-labs/towa/src/agent/engine"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/store/dir"
 	"github.com/gfx-labs/towa/src/transcript"
@@ -34,7 +33,7 @@ func TestRuntimeMapperReplaysForkedSourceHistory(t *testing.T) {
 				}
 				return runtime, nil
 			}
-			host, err := enginev1.NewHost(options)
+			host, err := engine.NewHost(options)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, host.Close(t.Context())) }()
 			w, _ := connect(t, host)

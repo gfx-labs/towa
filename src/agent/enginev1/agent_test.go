@@ -65,9 +65,9 @@ func serve(t *testing.T, turn engine.TurnFunc) *acptest.Wire {
 }
 
 // serveWith is serve with the options changed by adjust.
-func serveWith(t *testing.T, turn engine.TurnFunc, adjust func(*enginev1.Options)) *acptest.Wire {
+func serveWith(t *testing.T, turn engine.TurnFunc, adjust func(*engine.Options)) *acptest.Wire {
 	t.Helper()
-	options := enginev1.Options{
+	options := engine.Options{
 		Version: "test",
 		Open:    opens(turn),
 		Logger:  slog.New(slog.DiscardHandler),
@@ -78,9 +78,9 @@ func serveWith(t *testing.T, turn engine.TurnFunc, adjust func(*enginev1.Options
 	if adjust != nil {
 		adjust(&options)
 	}
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
-	agent := host.NewAgent()
+	agent := enginev1.NewAgent(host)
 	w, in, out := acptest.New(t)
 	conn := acp.NewAgentSideConnection(agent, out, in, nil)
 	agent.SetClient(conn)
@@ -180,7 +180,7 @@ func TestACommandLeavesATurnOpenForBackgroundWork(t *testing.T) {
 		})
 		require.NoError(t, err)
 		waits := make(chan struct{})
-		w := serveWith(t, nil, func(o *enginev1.Options) {
+		w := serveWith(t, nil, func(o *engine.Options) {
 			o.Open = func(context.Context, loop.Turn) (engine.Runtime, error) {
 				return engine.Runtime{
 					Turn: func(ctx context.Context, turn loop.Turn) (loop.Result, error) {

@@ -186,7 +186,7 @@ func TestAPromptSurvivesTheTripThroughTheTranscript(t *testing.T) {
 	assert.Equal(t, []transcript.Part{{Text: "look at these"}}, item.User.Parts)
 	_, err = loop.UserItem([]transcript.Part{{}})
 	var refused *acp.RequestError
-	require.ErrorAs(t, stopError(err), &refused)
+	require.ErrorAs(t, wireError(err), &refused)
 	assert.Equal(t, acp.NewInvalidParams(nil).Code, refused.Code)
 }
 

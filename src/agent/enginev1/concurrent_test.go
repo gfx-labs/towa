@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	acp "github.com/gfx-labs/go-acp"
-	"github.com/gfx-labs/towa/src/agent/enginev1"
+	"github.com/gfx-labs/towa/src/agent/engine"
 	"github.com/gfx-labs/towa/src/agent/loop"
 	"github.com/gfx-labs/towa/src/store"
 	"github.com/gfx-labs/towa/src/store/dir"
@@ -30,7 +30,7 @@ func TestDrainingOwnerStaysVisibleAfterCallerCancellation(t *testing.T) {
 				return loop.Result{}, ctx.Err()
 			})
 			options.Store = st
-			host, err := enginev1.NewHost(options)
+			host, err := engine.NewHost(options)
 			require.NoError(t, err)
 			first, _ := connect(t, host)
 			id := start(t, first)
@@ -81,7 +81,7 @@ func TestUnarchiveRetainsConcurrentAcknowledgedConfig(t *testing.T) {
 	require.NoError(t, err)
 	options := agentOptions(endsTurn)
 	options.Store = st
-	host, err := enginev1.NewHost(options)
+	host, err := engine.NewHost(options)
 	require.NoError(t, err)
 	first, _ := connect(t, host)
 	id := start(t, first)
